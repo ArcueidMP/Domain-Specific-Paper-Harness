@@ -78,8 +78,6 @@ services:
       LLM_MODEL: ${LLM_MODEL:-deepseek-v4-flash}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       GROBID_URL: ${GROBID_URL:-http://grobid:8070}
-      GROBID_AUDIENCE: ${GROBID_AUDIENCE:-}
-      GROBID_AUTH_MODE: ${GROBID_AUTH_MODE:-none}
       SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
     depends_on:
       db:

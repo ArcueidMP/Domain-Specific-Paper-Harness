@@ -53,14 +53,8 @@ def test_default_client_bypasses_environment_proxies(
     assert observed == {"follow_redirects": False, "trust_env": False}
 
 
-def test_client_posts_strict_options_coordinates_and_ephemeral_bearer_token() -> None:
+def test_client_posts_strict_options_and_coordinates() -> None:
     requests: list[httpx.Request] = []
-    token_calls = 0
-
-    def token_provider() -> str:
-        nonlocal token_calls
-        token_calls += 1
-        return "short-lived-private-token"
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -69,7 +63,6 @@ def test_client_posts_strict_options_coordinates_and_ephemeral_bearer_token() ->
     with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
         parsed = GrobidClient(
             "https://grobid.internal.example/",
-            bearer_token_provider=token_provider,
             client=http_client,
             clock=lambda: _NOW,
         ).parse(_request())
@@ -78,11 +71,10 @@ def test_client_posts_strict_options_coordinates_and_ephemeral_bearer_token() ->
     assert parsed.parser_version == "0.9.0"
     assert parsed.call_count == 1
     assert parsed.duration_ms >= 0
-    assert token_calls == 1
     assert len(requests) == 1
     outbound = requests[0]
     assert outbound.url.path == "/api/processFulltextDocument"
-    assert outbound.headers["Authorization"] == "Bearer short-lived-private-token"
+    assert "Authorization" not in outbound.headers
     assert outbound.headers["Accept"] == "application/xml"
     assert outbound.headers["Accept-Encoding"] == "identity"
     body = outbound.content
@@ -378,48 +370,7 @@ def test_pdf_parse_request_rejects_missing_pdf_signature() -> None:
         )
 
 
-def test_token_provider_failure_is_sanitized_and_not_retried() -> None:
-    http_calls = 0
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal http_calls
-        http_calls += 1
-        return httpx.Response(200, content=_FIXTURE)
-
-    def token_provider() -> str:
-        raise RuntimeError("secret-provider-detail")
-
-    with (
-        httpx.Client(transport=httpx.MockTransport(handler)) as http_client,
-        pytest.raises(PdfParserAuthenticationError) as raised,
-    ):
-        GrobidClient(
-            "https://grobid.internal.example",
-            bearer_token_provider=token_provider,
-            client=http_client,
-            clock=lambda: _NOW,
-        ).parse(_request())
-    assert http_calls == 0
-    assert "secret-provider-detail" not in str(raised.value)
-
-
-@pytest.mark.parametrize("token", [" token", "token ", "token value", "token-é"])
-def test_client_rejects_unsafe_bearer_tokens_before_transport(token: str) -> None:
-    with (
-        httpx.Client(
-            transport=httpx.MockTransport(lambda _request: pytest.fail("HTTP must not be called"))
-        ) as http_client,
-        pytest.raises(PdfParserAuthenticationError, match="invalid token"),
-    ):
-        GrobidClient(
-            "https://grobid.internal.example",
-            bearer_token_provider=lambda: token,
-            client=http_client,
-            clock=lambda: _NOW,
-        ).parse(_request())
-
-
-def test_client_rejects_limits_above_the_cloud_run_safe_bound() -> None:
+def test_client_rejects_limits_above_the_safe_bound() -> None:
     above_bound = 30 * 1024 * 1024 + 1
     with pytest.raises(ValueError, match="PDF limit"):
         GrobidClient("http://grobid:8070", max_pdf_bytes=above_bound)

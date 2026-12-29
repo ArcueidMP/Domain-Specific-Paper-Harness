@@ -17,7 +17,6 @@ from paper_harness.adapters.arxiv import ArxivClient
 from paper_harness.adapters.config import load_topic_config
 from paper_harness.adapters.deepseek import DeepSeekClient, DeepSeekSettings
 from paper_harness.adapters.deepseek.client import PROMPT_VERSION, REPORT_PROMPT_VERSION
-from paper_harness.adapters.gcp_identity import CloudRunIdTokenProvider
 from paper_harness.adapters.grobid import GROBID_PARSER_NAME, GROBID_PARSER_VERSION, GrobidClient
 from paper_harness.adapters.http_retry import HttpRetryPolicy
 from paper_harness.adapters.postgres import PostgresRepository, create_postgres_engine
@@ -1629,20 +1628,6 @@ def _grobid_parser(analysis_scope: AnalysisScope) -> GrobidClient | None:
     app_environment = os.environ.get("APP_ENV", "development").strip().lower()
     if app_environment not in {"development", "test", "production"}:
         raise ValueError("APP_ENV must be development, test, or production")
-    auth_mode = os.environ.get("GROBID_AUTH_MODE", "none").strip().lower()
-    if auth_mode == "none":
-        if app_environment == "production":
-            raise ValueError("production GROBID requires GROBID_AUTH_MODE=google_identity")
-        token_provider = None
-    elif auth_mode == "google_identity":
-        audience = os.environ.get("GROBID_AUDIENCE", "").strip()
-        if not audience:
-            raise ValueError("GROBID_AUDIENCE is required for Google identity authentication")
-        if audience.rstrip("/") != grobid_url.rstrip("/"):
-            raise ValueError("GROBID_AUDIENCE must exactly match GROBID_URL")
-        token_provider = CloudRunIdTokenProvider(audience)
-    else:
-        raise ValueError("GROBID_AUTH_MODE must be none or google_identity")
     if app_environment == "production" and not grobid_url.startswith("https://"):
         raise ValueError("production GROBID_URL must use HTTPS")
-    return GrobidClient(grobid_url, bearer_token_provider=token_provider)
+    return GrobidClient(grobid_url)
