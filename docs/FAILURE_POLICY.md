@@ -180,50 +180,18 @@ Database connection, transaction, constraint, or migration-head failure is a
 stable run-level error. Credentials are never echoed. A failed write rolls back.
 
 FastAPI readiness distinguishes database unavailability from migration mismatch
-and returns 503. It never migrates. Production migration is an explicit
-one-task, zero-retry Cloud Run Job.
+and returns 503. It never migrates. Migration is an explicit operator step.
 
 Merged Alembic revisions may not be edited, deleted, or renamed. Destructive
 downgrades require an explicit backup, a distinct tested restore, and the
 revision's deliberate data-loss flag. The database must match the
 application-declared Alembic head.
 
-The optional Demo synchronizer verifies both `public` and `demo` revisions
-before deleting any target rows. Revision, permission, or copy failure rolls
-back the Demo transaction and leaves the preceding snapshot readable. Its
-independent workflow may fail visibly but never changes production CI, runtime
-deployment, Daily publication, or the authoritative `public` schema.
-
-## Production deployment
-
-Deployment stops when:
-
-- the active account/project/region is wrong;
-- a plan contains an unexpected deletion, replacement, public principal, broad
-  role, secret value resource, or prohibited fixed-cost service;
-- a required runtime secret is absent or disabled;
-- migration did not complete at the application head;
-- Web/API IAP, owner allowlist, GROBID invoker, or public-access checks fail;
-- the direct Daily execution is not terminal or does not publish the day's
-  usable metadata/`NO_UPDATE` outcome; or
-- a topic Scheduler does not invoke its corresponding Daily Job.
-
-No deployment error permits a public endpoint, alternate database, temporary
-IAM grant, service-account key, provider substitute, or manual Terraform-state
-edit. Correct the root cause and generate a fresh plan if infrastructure
-changed. A failed unpublished product run may then replan from current valid
-persisted inputs. Each terminal publication revision remains immutable; a
-successful same-date reprocess becomes the revision selected by public reads.
-
-Each topic Scheduler directly targets its corresponding Daily Job. Enabled or
-paused state is changed through Terraform configuration without a dispatcher or
-secondary orchestration mechanism.
-
 ## Repository, build, and release failures
 
 During implementation, run focused checks for the boundary being changed. Run
-the single canonical Windows verification when source and production state are
-ready for a milestone or release commit. It covers:
+the single canonical Windows verification when the source is ready for a
+milestone or release commit. It covers:
 
 - non-exact Python or unfrozen dependencies;
 - Ruff, Pyright, pytest, frontend, OpenAPI, or browser failures;
@@ -231,7 +199,7 @@ ready for a milestone or release commit. It covers:
 - generated credential markers or production source maps;
 - an incompatible migration graph;
 - known incompatible dependency licenses;
-- Compose, image build, Terraform format, or Terraform validation failure;
+- Compose or image build failure;
 - clean migration behavior; and
 - PostgreSQL integration.
 

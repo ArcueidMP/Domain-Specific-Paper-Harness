@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted for implementation; not yet provisioned in production.
+Withdrawn on 2026-12-29. The Demo was never provisioned, and its schema
+bootstrap, snapshot code, and synchronization workflow were removed.
 
 ## Context
 

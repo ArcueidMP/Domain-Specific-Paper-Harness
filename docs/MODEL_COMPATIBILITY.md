@@ -77,21 +77,10 @@ verified September 14, lists these per-million-token prices:
 | Output | 0.60 | 1.20 |
 
 Peak hours are Monday through Friday, 01:00–04:00 and 06:00–10:00 UTC; all other
-times are off-peak. The configured 20:00, 20:20, and 20:40 Asia/Kuala_Lumpur
-schedules begin off-peak.
+times are off-peak.
 
 The inspected tariff does not specify which request timestamp fixes the billing
 band. The application estimates cost using normalized returned token usage and
 the recorded `generated_at` time. A request spanning a peak boundary can differ
 from the provider's invoice. Persisted historical estimates are unchanged, and
 these amounts are estimates rather than a spending cap or exact invoice.
-
-### Rollout
-
-Deploy the matching Daily image and `LLM_MODEL=deepseek-flash` configuration
-together after the normal adapter probes and targeted verification pass. For
-this maintenance rollout, preserve the enabled 20:00/20:20/20:40 schedules and
-await the next normal scheduled executions; the owner requested no manual
-Daily or REPROCESS run. Image upload is performed by the owner before deployment.
-Preserve prior report history and existing secret versions; the model change
-does not authorize corpus deletion or unrelated platform work.

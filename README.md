@@ -41,8 +41,8 @@ available screenshots.
 
 ## Architecture
 
-The repository is a Ports-and-Adapters modular monolith with three deployable
-runtime units:
+The repository is a Ports-and-Adapters modular monolith with three runtime
+units:
 
 1. **Web/API** serves FastAPI under `/api/v1` and the production React build. It
    reads persisted results and does not run background research jobs.
@@ -52,10 +52,7 @@ runtime units:
    Daily runtime.
 
 PostgreSQL 15 or newer with pgvector is the only persistence contract. Alembic
-migrations are explicit; the API never migrates at startup. Production
-deployment targets Google Cloud Run and Cloud Run Jobs through Terraform, with
-the Web/API behind IAP, GROBID private, and minimum instances set to zero where
-supported.
+migrations are explicit; the API never migrates at startup.
 
 ```text
 external service -> adapter -> port -> application use case -> domain
@@ -74,7 +71,6 @@ More detail is available in [Architecture](docs/ARCHITECTURE.md),
 - Docker Desktop with Docker Compose
 - PostgreSQL 15+ with pgvector (provided locally by Compose)
 
-Terraform and the Google Cloud CLI are required only for cloud deployment.
 First-party Python is pinned to `>=3.13.13,<3.14`; another Python release is not
 a supported substitute.
 
@@ -199,7 +195,6 @@ $env:LLM_MODEL = "deepseek-flash"
 $env:DEEPSEEK_API_KEY = "<your-deepseek-api-key>"
 $env:SEMANTIC_SCHOLAR_API_KEY = "<your-semantic-scholar-api-key>"
 $env:GROBID_URL = "http://127.0.0.1:8070"
-$env:GROBID_AUTH_MODE = "none"
 $env:SPECTER2_MODEL_PATH = $Specter2Path
 uv run --frozen --python 3.13.13 alembic upgrade head
 uv run --frozen --python 3.13.13 --extra specter2 paper-harness-daily run-pipeline `
@@ -226,7 +221,6 @@ export LLM_MODEL=deepseek-flash
 export DEEPSEEK_API_KEY='<your-deepseek-api-key>'
 export SEMANTIC_SCHOLAR_API_KEY='<your-semantic-scholar-api-key>'
 export GROBID_URL='http://127.0.0.1:8070'
-export GROBID_AUTH_MODE=none
 uv run --frozen --python 3.13.13 alembic upgrade head
 uv run --frozen --python 3.13.13 --extra specter2 paper-harness-daily run-pipeline \
   --topic-config configs/topics/broad-llm-agents.yaml
@@ -249,7 +243,6 @@ tracked file.
 | `DEEPSEEK_API_KEY` | Daily | User-owned credential for generated analysis and narrative |
 | `SEMANTIC_SCHOLAR_API_KEY` | Daily | User-owned credential for historical and related-work operations |
 | `GROBID_URL` | Daily | URL of the sole full-text parser |
-| `GROBID_AUTH_MODE` | Daily | `none` for local development; production requires Google identity |
 | `SPECTER2_MODEL_PATH` | Daily | Prepared, pinned, offline model artifact |
 
 The Web/API requires no DeepSeek or Semantic Scholar credential. The browser
@@ -307,10 +300,9 @@ not presented as human verified.
 
 The keyless read-only quick start uses local compute and no paid model API. A
 full run can incur charges or consume quotas for services you configure,
-including DeepSeek, managed PostgreSQL, cloud compute and egress, and any
-provider plan associated with Semantic Scholar. Local GROBID and SPECTER2 also
-consume CPU, memory, disk, and network bandwidth. The project does not create a
-spending cap or provision a managed database for you.
+including DeepSeek and any provider plan associated with Semantic Scholar. Local
+GROBID and SPECTER2 also consume CPU, memory, disk, and network bandwidth. The
+project does not create a spending cap for you.
 
 Review the configured paper counts, search limits, retries, timeouts, and model
 pricing before running the pipeline or enabling a schedule.
@@ -324,32 +316,26 @@ The canonical Windows verification command is:
 ```
 
 It checks frozen dependencies, Python and frontend quality gates, tests,
-generated API contracts, Docker Compose and runtime images, Terraform, clean
-Alembic migration, and PostgreSQL integration. Default verification requires no
+generated API contracts, Docker Compose and runtime images, clean Alembic
+migration, and PostgreSQL integration. Default verification requires no
 live provider or cloud credentials. During development, run the focused checks
 for the boundary you changed before the canonical release check.
 
 ## Deployment
 
-Terraform under `infra/terraform` defines the supported Google Cloud topology:
-a private Web/API Cloud Run service, topic-specific Cloud Run Jobs, private
-GROBID, Secret Manager references, and one Cloud Scheduler target per topic.
-Schedules default to 20:00, 20:20, and 20:40 in `Asia/Kuala_Lumpur`.
+The project runs on your own machine. Docker Compose defines the containers: the
+database starts by default, and the `app`, `job`, and `analysis` profiles add
+the Web/API, one Daily run, and GROBID. See the [runbook](docs/RUNBOOK.md) for
+backups, migrations, and recovery.
 
-Deployment requires an existing Google Cloud project, an externally managed
-PostgreSQL 15+ database with pgvector, immutable runtime images, and user-owned
-secret values. Inspect billing and every Terraform plan before applying it. See
-the [production runbook](docs/RUNBOOK.md) for the exact operator workflow. No
-deployment command grants a public endpoint by default.
+There is no maintained cloud deployment. The earlier Google Cloud setup was
+retired, and its Terraform and scripts were removed in December 2026.
 
 ## Current limitations
 
-- This source release does not include a hosted public Demo or access to any
-  maintainer production environment.
-- A compatible managed PostgreSQL database is not provisioned by the project.
-- Database egress and stored data have separate provider quotas. Accumulated
-  egress cannot be reclaimed by deleting data; retained paper text, evidence,
-  indexes, and report history continue to require database capacity.
+- There is no hosted instance or public Demo.
+- The API has no sign-in of its own. Keep it on loopback or behind your own
+  access control.
 - Full-text analysis requires GROBID; there is no parser fallback.
 - DeepSeek, authenticated Semantic Scholar, prepared SPECTER2, and PostgreSQL
   have no implicit production substitutes.

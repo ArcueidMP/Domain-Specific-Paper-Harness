@@ -6,13 +6,12 @@ No third-party source code is vendored in this repository. Package and container
 dependencies remain governed by their upstream licenses and are pinned in the
 applicable lockfiles or immutable image references. The Daily production build
 embeds a hash-verified conversion of the approved SPECTER2 Base model artifact;
-no model weights are checked into Git. Production images are published only to
-the private Artifact Registry and are deployed by immutable digest.
+no model weights are checked into Git. Container images are built locally and are
+not published.
 
-The public distribution is a GitHub source archive only. Container images remain
-private, model artifacts are not part of the source archive, and a hosted public
-demo is not included. Public container images, a hosted public demo, and an
-image-wide scanner-generated SBOM require a separate distribution review.
+The public distribution is a GitHub source archive only. Model artifacts are not
+part of the source archive. Public container images and an image-wide
+scanner-generated SBOM require a separate distribution review.
 
 ## Package-license review
 
@@ -77,9 +76,7 @@ constraints are recorded in `docs/reuse-register.yaml`.
 
 The Docker Hub manifest was independently pulled and inspected on 2026-08-08 as
 `sha256:24ba90eb1c959f65d812bcdb2cf79c677fa5fd7b95235de616b8bc9fa1317849`.
-Cloud deployment still requires the first-party wrapper to be mirrored into
-Artifact Registry and referenced by its resulting immutable digest. The upstream
-image contains its own transitive components. The retained upstream and direct
+The upstream image contains its own transitive components. The retained upstream and direct
 notice review is the current runtime evidence; it is not a complete SBOM, as
 recorded in the accepted limitations.
 

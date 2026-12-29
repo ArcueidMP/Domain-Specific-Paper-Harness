@@ -13,10 +13,10 @@ translation of `README.md`.
 
 ## Mission
 
-Build and deploy **Domain-Specific Paper Harness**, a private internal product
-that continuously discovers and analyzes configured research domains. This
-is a software product, not a paper-writing project, a generic search engine, a
-generic chatbot, a Codex fork, or an email-only summarizer.
+Build **Domain-Specific Paper Harness**, a self-hosted product that continuously
+discovers and analyzes configured research domains. This is a software product,
+not a paper-writing project, a generic search engine, a generic chatbot, a Codex
+fork, or an email-only summarizer.
 
 The initial topics are broad LLM agents, brain-computer interfaces, and world
 models. Each TopicConfig owns its description, arXiv categories, inclusion
@@ -35,10 +35,9 @@ The finished product must:
 - retrieve historical and related work with approved Semantic Scholar sources
   and PaSa-derived search behavior;
 - compare new papers with historical papers systematically;
-- maintain a provenance-aware knowledge graph;
+- maintain a provenance-aware knowledge graph; and
 - publish daily reports, trend views, and research lineages through a private
-  FastAPI and React product; and
-- run independently of the owner's personal computer.
+  FastAPI and React product.
 
 ## Working protocol
 
@@ -46,9 +45,8 @@ Do not stop after writing a plan. Work by milestone dependency and implement
 immediately after preflight. During iteration, run only the focused checks that
 cover the changed boundary and the observed failure. Inspect the diff and keep
 current-state documentation accurate as material state changes. Run the single
-canonical verification only once after M5 implementation and production
-acceptance are complete, then commit the verified milestone. Do not provide
-calendar estimates.
+canonical verification only once, when the source is ready for the final commit.
+Do not provide calendar estimates.
 
 Do not add nonfunctional approval gates, SHA/digest approval systems, recovery
 markers, wrappers, compatibility fallbacks, or validation that does not protect
@@ -59,11 +57,8 @@ Before modifying implementation or infrastructure:
 1. Work from the repository root.
 2. Inspect existing files, all applicable AGENTS.md files, Git status, the
    current branch, remotes, and recent commits.
-3. Inspect Python, uv, Node.js, pnpm, Docker, Terraform, gcloud, authentication,
-   active GCP project, and configured region.
-4. Before cloud provisioning, also inspect billing, enabled APIs, and existing
-   resources so that nothing is duplicated.
-5. Preserve all pre-existing user work and resolve around unrelated dirty
+3. Inspect Python, uv, Node.js, pnpm, and Docker.
+4. Preserve all pre-existing user work and resolve around unrelated dirty
    changes.
 
 For this repository, the owner authorizes routine bootstrap of missing required
@@ -72,33 +67,23 @@ Windows workstation, update the user PATH idempotently, and verify the resolved
 binary and version. Do not make unnecessary global runtime changes or install a
 second Python when exact 3.13.13 is already available.
 
-Inspect and reuse the configured GCP project; never create a duplicate project
-for this product. If no suitable project exists and the owner has explicitly
-authorized creation, first inspect organization, billing, quotas, policies, and
-existing projects, then create one unique project and configure both Cloud Run
-and Compute defaults to asia-southeast1. Linking an inspected billing account
-does not authorize deployment of paid or fixed-cost resources.
-
 Repository safety rules:
 
 - Use the existing Git repository. Never initialize a nested repository.
 - Remain on the current branch unless a branch is materially necessary.
 - Do not create or replace a remote, push, rewrite history, amend prior commits,
   or modify global Git configuration unless the user explicitly asks.
-- Do not destructively clean untracked files, Terraform state, databases, or
-  cloud resources.
-- Never commit secrets, .env files, Terraform state, downloaded PDFs, model
-  weights, caches, browser credentials, or service-account keys.
+- Do not destructively clean untracked files or databases.
+- Never commit secrets, .env files, downloaded PDFs, model weights, caches, browser credentials, or service-account keys.
 - Do not bypass hooks or tests with --no-verify.
 - The M5 completion commit is authorized only after focused checks for changed
   boundaries and the one final canonical verification have actually passed.
   Superseded M1-M4 historical gates are not current release checks.
 
 Keep execution communication short. Report only concise preflight findings,
-milestone completions, genuine user-action blockers, and the final deployment
-result. A milestone completion summary includes its name, completed
-capabilities, actual verification result, commit hash, deployment state, and
-remaining external blockers. Do not produce a running development diary.
+milestone completions, genuine user-action blockers, and the final result. A
+milestone completion summary includes its name, completed capabilities, actual
+verification result, commit hash, and remaining external blockers. Do not produce a running development diary.
 
 ## Frozen runtime and technology choices
 
@@ -127,9 +112,7 @@ First-party stack:
   Typer, pytest, Ruff, and Pyright.
 - Frontend: React, Vite, TypeScript, React Router, TanStack Query,
   Cytoscape.js, Recharts, Vitest, Playwright, and pnpm.
-- Infrastructure: Docker, Docker Compose, Terraform, Google Cloud Run, Cloud
-  Run Jobs, Cloud Scheduler, Artifact Registry, Secret Manager, Cloud Logging,
-  managed PostgreSQL 15+, and pgvector.
+- Infrastructure: Docker, Docker Compose, PostgreSQL 15+, and pgvector.
 
 Prefer one simple synchronous SQLAlchemy repository implementation unless a
 measured need justifies async access. Do not add Nx, Turborepo, Bazel, a large
@@ -163,59 +146,26 @@ scientific embeddings, references, and citations. Select approximately 100
 representative relevant arXiv papers for full-text processing; the count belongs
 in TopicConfig and must be configurable.
 
-## Runtime and deployment architecture
+## Runtime architecture
 
-Use a practical Ports-and-Adapters modular monolith with three independently
-deployed runtime units:
+Use a practical Ports-and-Adapters modular monolith with three runtime units:
 
-1. A Web/API Cloud Run service serving FastAPI under /api/v1 and the production
-   React build.
-2. Topic-specific Daily Cloud Run Jobs sharing one image for discovery,
-   analysis, scholarly search, comparison, graph/trend computation, and report
-   publication.
-3. A private GROBID Cloud Run service called only through authenticated internal
-   access.
+1. A Web/API service serving FastAPI under /api/v1 and the production React
+   build.
+2. A Daily run per topic for discovery, analysis, scholarly search, comparison,
+   graph/trend computation, and report publication.
+3. A private GROBID service called only by the Daily runtime.
 
-The browser reaches the Web/API service through a private cloud authentication
-boundary. Both application runtimes use PostgreSQL plus pgvector. One thin
-Cloud Scheduler job per topic invokes its Daily Job, which calls arXiv,
-Semantic Scholar, DeepSeek, and private GROBID.
+Both application runtimes use PostgreSQL plus pgvector, and everything runs
+locally. There is no cloud deployment. Do not add one, or any paid resource,
+without explicit approval. Do not add Kubernetes, Redis, Celery, a permanently
+running worker, Neo4j, or a public unauthenticated endpoint without explicit
+approval.
 
-Deployment defaults:
-
-- GCP region: asia-southeast1
-- Schedules: 20:00, 20:20, and 20:40 for the three initial topics
-- Schedule time zone: Asia/Kuala_Lumpur
-- Cloud Run minimum instances: 0 where supported
-- Artifact Registry for images
-- Secret Manager for production secrets
-- Terraform for reproducible resources
-- Cloud Run IAP or the currently supported private equivalent
-- An explicit allowlist containing the owner's Google account
-
-Do not create a paid VPS, Kubernetes, Redis, Celery, a permanently running
-worker, Cloud SQL, Neo4j, a public unauthenticated endpoint, or a paid load
-balancer without explicit approval. Do not create any resource with a clear
-fixed recurring charge without approval. Use dedicated least-privilege service
-accounts where practical and never export long-lived service-account JSON keys.
-
-The production persistence contract is only PostgreSQL 15+, pgvector, and
-DATABASE_URL. A low-cost managed PostgreSQL provider such as Supabase is
-acceptable, but domain/application code must not use a provider SDK, the
-browser must never access the database directly, and no service-role key may
-enter frontend code. Local development uses Docker PostgreSQL with pgvector.
-Never substitute Cloud SQL, Firestore, SQLite, JSON files, or a fake database.
-
-If production DATABASE_URL is unavailable, finish and verify all independent
-local work, prepare safe deployment code, and report it as an explicit external
-blocker. Do not invent credentials or deploy a substitute.
-
-Prefer Terraform, gcloud, Docker, and PowerShell automation over repeated console
-actions. Chrome may be used for normal interactive Google authentication,
-consent, project selection, or IAP steps. Do not hardcode a project ID, account
-email, billing account, region, or secret value. If private Cloud Run access
-would require an unapproved paid load balancer, keep the product private and
-report the exact blocker and supported choices.
+The persistence contract is only PostgreSQL 15+, pgvector, and DATABASE_URL.
+The browser must never access the database directly. Local development uses
+Docker PostgreSQL with pgvector. Never substitute SQLite, JSON files, or a fake
+database.
 
 ## Repository shape and dependency direction
 
@@ -229,16 +179,15 @@ src/paper_harness/{domain,application,ports,adapters,entrypoints}/
 third_party/pasa/
 migrations/
 configs/topics/{broad-llm-agents,brain-computer-interfaces,world-models}.yaml
-infra/{terraform,docker,cloud-run}/
+infra/docker/
 tests/{unit,integration,contract,fixtures,e2e}/
 docs/{ARCHITECTURE.md,BOUNDARIES.md,FAILURE_POLICY.md,STATUS.md,reuse-register.yaml,adr/}
-scripts/{verify.ps1,dev.ps1,run-daily.ps1,deploy.ps1}
+scripts/{verify.ps1,dev.ps1,run-daily.ps1}
 ~~~
 
 Dependency direction is external SDK/API -> adapter -> port -> application use
 case -> domain. The domain must not import FastAPI, SQLAlchemy, provider SDKs,
-Semantic Scholar clients, PaperQA2, Scholar QA, GROBID clients, or Google Cloud
-SDKs.
+Semantic Scholar clients, PaperQA2, Scholar QA, or GROBID clients.
 
 Define ports only at real external boundaries:
 
@@ -285,8 +234,7 @@ GET /api/v1/runs
 GET /api/v1/runs/latest
 ~~~
 
-Manual execution is through the project CLI, gcloud run jobs execute, or a
-protected operations script. Do not add a public run endpoint.
+Manual execution is through the project CLI. Do not add a public run endpoint.
 
 FastAPI OpenAPI is the sole frontend API contract. Generate TypeScript types or
 a client from it; do not hand-maintain duplicate interfaces.
@@ -294,8 +242,7 @@ a client from it; do not hand-maintain duplicate interfaces.
 Required views are the dashboard, latest and historical daily reports, paper
 list/details, evidence viewer, new-versus-historical comparison, knowledge
 graph, 7/30/90-day trends, research lineage, run status, and item-level failure
-display. Use the cloud identity boundary and owner allowlist; do not build
-application-level multi-user authentication.
+display. Do not build application-level multi-user authentication.
 
 ## Domain, persistence, and provenance
 
@@ -442,8 +389,7 @@ reasoning, or create mock production analysis.
 
 Use GROBID as the sole scientific PDF parser and keep it private. Disable hidden
 metadata consolidation to unapproved services. Do not fall back to PyMuPDF or
-another parser. If GROBID cannot fit Cloud Run or the approved cost boundary,
-record the exact limitation and stop.
+another parser.
 
 Use the official Semantic Scholar HTTP API behind a small typed httpx adapter
 for approved paper search, metadata, references, citations, recommendations,
@@ -570,15 +516,13 @@ must avoid duplicate work and eventually cover:
 - uv sync --frozen, Ruff check and format check, Pyright, and pytest;
 - pnpm install --frozen-lockfile, lint, typecheck, unit tests, and production
   build;
-- docker compose config and focused image builds;
-- terraform fmt -check and terraform validate; and
+- docker compose config and focused image builds; and
 - clean Alembic upgrade, migration-state checks, and PostgreSQL repository
   integration tests.
 
 Use focused unit, contract, static, and infrastructure checks while iterating.
-Do not run the canonical entry point after each defect. For M5, run it once only
-after the production Daily result, private Web/API, and Scheduler have been
-accepted and the source is otherwise ready for the final commit.
+Do not run the canonical entry point after each defect. Run it once when the
+source is ready for the final commit.
 
 Default verification must not need live credentials. Unit tests are
 deterministic with no network, cloud, DeepSeek, or Semantic Scholar dependency.
@@ -613,7 +557,7 @@ Maintain docs/STATUS.md as concise mutable state with exactly these headings:
 Update it only when a milestone completes, a material external blocker appears,
 or deployment state materially changes. Replace stale status, remove resolved
 blockers and superseded TODOs/design claims, and record only core verification
-outcomes and deployed URLs or exact blockers.
+outcomes and exact blockers.
 
 Maintain docs/ARCHITECTURE.md, docs/BOUNDARIES.md,
 docs/FAILURE_POLICY.md, docs/reuse-register.yaml, and
@@ -627,33 +571,14 @@ limitations without presenting target capabilities as completed.
 
 ## Milestone state and current gate
 
-M1 through M5 and the private production MVP are implemented and deployed. The
-baseline includes platform and arXiv ingestion, grounded full-text analysis,
-authenticated historical comparison, graph/trend/report publication,
-multi-topic production operation, and deployment hardening. Do not reopen
+M1 through M5 are implemented. The private Google Cloud deployment is retired,
+and its infrastructure code was removed in December 2026. The baseline includes platform and arXiv ingestion, grounded full-text analysis,
+authenticated historical comparison, graph/trend/report publication, and
+multi-topic operation. Do not reopen
 historical completion gates merely because a provider payload varies or one
 item fails. Preserve real identity, provenance, transaction, security, and
 source boundaries, and verify only the baseline boundary affected by a current
 change.
-
-### M5 regression gate — Product hardening and deployment
-
-Complete all contract/integration/migration/API/frontend/Playwright,
-idempotency, duplicate-scheduler, and failure-policy tests; security, secret,
-dependency, and license reviews; notices/reuse register; runbook,
-backup/export/rollback policy; logging/cost fields; all three deployments;
-Scheduler, Secret Manager, private auth, health checks; and final documentation.
-
-M5 is complete only when one final canonical verification and the required
-images pass; reviewed Terraform matches applied infrastructure; no unapproved
-fixed-cost resource exists; a manual execution for every configured topic
-publishes a terminal COMPLETE or honest PARTIAL product result;
-authenticated/private Web/API, database readiness, persisted
-report/graph/trend/lineage data, frontend, the staggered Asia/Kuala_Lumpur
-topic schedules, and private GROBID are actually verified;
-secrets are absent from source/logs; and docs are current.
-
-Commit: **chore(m5): harden and deploy the product**
 
 Do not create a milestone-completion commit when an acceptance gate is blocked.
 Keep completed work coherent and verified, update STATUS with the precise
@@ -662,21 +587,19 @@ external blocker, and report the smallest user action required.
 ## Stop conditions
 
 Continue through ordinary naming, library, UI, test-organization, implementation,
-package-adaptation, test-failure, and diagnosable cloud-command decisions.
+package-adaptation, and test-failure decisions.
 
 Stop and request user action only for:
 
 1. interactive login or OAuth approval;
 2. a required secret;
-3. production DATABASE_URL or creation of the managed database account;
-4. a cloud action with a clear fixed recurring charge;
-5. irreversible data deletion;
-6. an upstream license conflict;
-7. a required upstream component that cannot support Python 3.13.13 without a
+3. any action with a recurring charge, including any cloud deployment;
+4. irreversible data deletion;
+5. an upstream license conflict;
+6. a required upstream component that cannot support Python 3.13.13 without a
    material architecture change;
-8. private deployment that would require an unapproved paid load balancer;
-9. a genuine requirement contradiction; or
-10. a required unavailable external service after all independent work is done.
+7. a genuine requirement contradiction; or
+8. a required unavailable external service after all independent work is done.
 
 When stopped, state the failing command and concise error, explain exactly what
 failed, and request the minimum user action. Never invent credentials, weaken

@@ -49,7 +49,6 @@ entries:
       - The CRF image is selected for bounded CPU-only runtime size and cost; its lower extraction accuracy than the full deep-learning image must remain visible in provenance.
       - Full-text requests explicitly disable header, citation, and funder consolidation so GROBID cannot call Crossref or biblio-glutton.
       - TEI remains the source representation; no alternate parser or lossy client converter is permitted.
-      - Cloud deployment accepts only an immutable Artifact Registry digest produced after mirroring the verified upstream image through the first-party wrapper.
     python_compatibility: GROBID is an isolated Java service and is exempt from the first-party CPython 3.13.13 runtime constraint.
 license_review:
   checked_at: "2026-08-28"
@@ -59,7 +58,7 @@ license_review:
     version: v0.1.0
     first_party_license: Apache-2.0
     distribution: public GitHub source archive
-    container_images: private
+    container_images: not published
     hosted_public_demo: not included
     model_artifacts: not included
     public_image_review: deferred until a public container distribution is proposed
@@ -76,13 +75,13 @@ license_review:
     - The pinned GROBID runtime and wrapper retain direct Apache-2.0 text, project notices, operating-system material, and upstream bundled notices.
     - Retained weak-copyleft or dual-license text includes EPL, CDDL, LGPL, and GPL with the Classpath exception or an alternative license. The wrapper keeps those files intact and does not modify the libraries.
     - First-party Python and Node package metadata, the root LICENSE, and all three runtime Dockerfiles consistently identify Apache-2.0 and retain the first-party license text.
-    - Private production Artifact Registry images use immutable digests; dependency and retained-notice reviews are repeated when their distribution boundary changes.
+    - Container images are built locally; dependency and retained-notice reviews are repeated if they are ever distributed.
   accepted_limitations:
     - No OS-package SBOM was generated, so the focused review is not an image-wide legal attestation. Runtime operating-system copyright and common-license directories are retained instead.
     - Installed Python distribution metadata does not enumerate every component embedded in native wheels such as psycopg-binary, PyTorch, NumPy, lxml, or tokenizers; their upstream metadata and retained material are checked without a second heavy scanner.
     - The pinned GROBID image contains transitive Java and operating-system components without a scanner-generated complete SBOM; any upstream digest change requires a renewed review.
     - Public container images and a hosted public demo are not part of v0.1.0; a future public image distribution requires a separate image-wide license and SBOM review.
-  release_decision: No incompatible license was found. The first-party source and documentation are approved for the Apache-2.0 v0.1.0 public GitHub source release. Private production images remain outside that release, and the documented image SBOM and embedded-metadata gaps are not source publication blockers.
+  release_decision: No incompatible license was found. The first-party source and documentation are approved for the Apache-2.0 v0.1.0 public GitHub source release. Container images remain outside that release, and the documented image SBOM and embedded-metadata gaps are not source publication blockers.
 audits:
   paperqa2:
     status: reviewed-incompatible-no-code-reuse

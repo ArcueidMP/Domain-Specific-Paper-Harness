@@ -26,13 +26,13 @@ Domain-Specific Paper Harness 是一个可自行托管的科研情报产品，�
 
 ## 架构
 
-本仓库采用 Ports-and-Adapters 模块化单体架构，包含三个可独立部署的运行单元：
+本仓库采用 Ports-and-Adapters 模块化单体架构，包含三个运行单元：
 
 1. **Web/API** 在 `/api/v1` 下提供 FastAPI 和生产 React 构建。它读取已持久化的结果，不运行后台科研任务。
 2. **Daily** 为每个主题运行一条有界流水线，从 arXiv 发现一直到原子化产品发布。
 3. **GROBID** 解析科研 PDF，并应仅对 Daily 运行单元保持私有。
 
-唯一的持久化契约是带有 pgvector 的 PostgreSQL 15 或更高版本。Alembic migrations 需显式执行；API 启动时绝不会自行迁移。生产部署通过 Terraform 使用 Google Cloud Run 和 Cloud Run Jobs，其中 Web/API 受 IAP 保护，GROBID 保持私有，并在支持时将最小实例数设为零。
+唯一的持久化契约是带有 pgvector 的 PostgreSQL 15 或更高版本。Alembic migrations 需显式执行；API 启动时绝不会自行迁移。
 
 ```text
 external service -> adapter -> port -> application use case -> domain
@@ -49,7 +49,7 @@ external service -> adapter -> port -> application use case -> domain
 - 带有 Docker Compose 的 Docker Desktop
 - 带有 pgvector 的 PostgreSQL 15+（本地由 Compose 提供）
 
-仅云端部署需要 Terraform 和 Google Cloud CLI。第一方 Python 固定为 `>=3.13.13,<3.14`；不支持用其他 Python 版本代替。
+第一方 Python 固定为 `>=3.13.13,<3.14`；不支持用其他 Python 版本代替。
 
 ## Windows 无密钥快速开始
 
@@ -156,7 +156,6 @@ $env:LLM_MODEL = "deepseek-flash"
 $env:DEEPSEEK_API_KEY = "<your-deepseek-api-key>"
 $env:SEMANTIC_SCHOLAR_API_KEY = "<your-semantic-scholar-api-key>"
 $env:GROBID_URL = "http://127.0.0.1:8070"
-$env:GROBID_AUTH_MODE = "none"
 $env:SPECTER2_MODEL_PATH = $Specter2Path
 uv run --frozen --python 3.13.13 alembic upgrade head
 uv run --frozen --python 3.13.13 --extra specter2 paper-harness-daily run-pipeline `
@@ -181,7 +180,6 @@ export LLM_MODEL=deepseek-flash
 export DEEPSEEK_API_KEY='<your-deepseek-api-key>'
 export SEMANTIC_SCHOLAR_API_KEY='<your-semantic-scholar-api-key>'
 export GROBID_URL='http://127.0.0.1:8070'
-export GROBID_AUTH_MODE=none
 uv run --frozen --python 3.13.13 alembic upgrade head
 uv run --frozen --python 3.13.13 --extra specter2 paper-harness-daily run-pipeline \
   --topic-config configs/topics/broad-llm-agents.yaml
@@ -201,7 +199,6 @@ uv run --frozen --python 3.13.13 --extra specter2 paper-harness-daily run-pipeli
 | `DEEPSEEK_API_KEY` | Daily | 用户自行持有的凭据，用于生成分析和叙述 |
 | `SEMANTIC_SCHOLAR_API_KEY` | Daily | 用户自行持有的凭据，用于历史及 related-work 操作 |
 | `GROBID_URL` | Daily | 唯一全文解析器的 URL |
-| `GROBID_AUTH_MODE` | Daily | 本地开发使用 `none`；生产环境需要 Google identity |
 | `SPECTER2_MODEL_PATH` | Daily | 已准备、固定版本的离线 model artifact |
 
 Web/API 不需要 DeepSeek 或 Semantic Scholar 凭据。浏览器绝不会接收到任何数据库或供应商密钥。
@@ -230,7 +227,7 @@ Web/API 不需要 DeepSeek 或 Semantic Scholar 凭据。浏览器绝不会接�
 
 ## 费用与外部服务
 
-无密钥只读快速开始仅使用本地计算资源，不使用付费模型 API。完整运行可能会产生费用或消耗你所配置服务的配额，包括 DeepSeek、托管 PostgreSQL、云计算及出站流量，以及与 Semantic Scholar 相关的任何供应商方案。本地 GROBID 和 SPECTER2 也会消耗 CPU、内存、磁盘和网络带宽。本项目不会为你创建消费上限或配置托管数据库。
+无密钥只读快速开始仅使用本地计算资源，不使用付费模型 API。完整运行可能会产生费用或消耗你所配置服务的配额，包括 DeepSeek，以及与 Semantic Scholar 相关的任何供应商方案。本地 GROBID 和 SPECTER2 也会消耗 CPU、内存、磁盘和网络带宽。本项目不会为你创建消费上限。
 
 在运行流水线或启用定时任务前，请检查已配置的论文数量、搜索限制、重试、超时和模型价格。
 
@@ -242,19 +239,18 @@ Web/API 不需要 DeepSeek 或 Semantic Scholar 凭据。浏览器绝不会接�
 .\scripts\verify.ps1
 ```
 
-它会检查冻结依赖、Python 和前端质量门槛、测试、生成的 API contracts、Docker Compose 和 runtime images、Terraform、干净的 Alembic migration 以及 PostgreSQL integration。默认验证不需要任何实时供应商或云端凭据。开发期间，应先运行覆盖所修改边界的聚焦检查，再运行规范发布检查。
+它会检查冻结依赖、Python 和前端质量门槛、测试、生成的 API contracts、Docker Compose 和 runtime images、干净的 Alembic migration 以及 PostgreSQL integration。默认验证不需要任何实时供应商或云端凭据。开发期间，应先运行覆盖所修改边界的聚焦检查，再运行规范发布检查。
 
 ## 部署
 
-`infra/terraform` 下的 Terraform 定义了受支持的 Google Cloud topology：私有 Web/API Cloud Run service、按主题划分的 Cloud Run Jobs、私有 GROBID、Secret Manager references，以及每个主题一个 Cloud Scheduler target。默认计划时间为 `Asia/Kuala_Lumpur` 时区的 20:00、20:20 和 20:40。
+本项目在你自己的机器上运行。容器由 Docker Compose 定义：数据库默认启动，`app`、`job` 和 `analysis` profile 分别加入 Web/API、一次 Daily 运行和 GROBID。备份、迁移和恢复请参阅[运行手册](docs/RUNBOOK.md)。
 
-部署需要现有 Google Cloud project、外部管理且带有 pgvector 的 PostgreSQL 15+ 数据库、immutable runtime images，以及用户自行持有的 secret values。应用任何 Terraform plan 前都应检查计费与计划中的每一项变更。具体 operator workflow 请参阅[生产运行手册](docs/RUNBOOK.md)。默认情况下，没有任何部署命令会授予公共 endpoint。
+目前没有维护中的云端部署。早期的 Google Cloud 环境已停用，相关 Terraform 和脚本已于 2026 年 12 月移除。
 
 ## 当前限制
 
-- 此源码 release 不包含托管的公开 Demo，也不提供对维护者任何生产环境的访问权限。
-- 本项目不会配置兼容的托管 PostgreSQL 数据库。
-- 数据库出站流量与已存储数据分别受供应商配额限制。删除数据无法退回已累计的出站流量；保留的论文文本、证据、索引和报告历史仍会持续占用数据库容量。
+- 没有托管实例，也没有公开 Demo。
+- API 自身没有登录功能。请让它只监听 loopback，或放在你自己的访问控制之后。
 - 全文分析需要 GROBID；不存在解析器 fallback。
 - DeepSeek、通过认证的 Semantic Scholar、已准备的 SPECTER2 和 PostgreSQL 都没有隐式生产替代项。
 - 受支持的本地开发路径是 Windows PowerShell。所提供的 Linux 手动命令与 CI 一致；macOS 尚未验证。
