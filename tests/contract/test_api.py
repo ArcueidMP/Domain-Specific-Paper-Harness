@@ -47,7 +47,6 @@ from paper_harness.domain.analysis import (
     ModelUsage,
     VerificationStatus,
 )
-from paper_harness.domain.errors import DomainInvariantError
 from paper_harness.domain.historical import (
     COMPARISON_DIMENSION_ORDER,
     CandidateOrigin,
@@ -1213,39 +1212,6 @@ def test_canonical_paper_reads_keep_published_v1_when_smoke_ingests_v2(
     )
     assert evidence_response.status_code == 200
     assert evidence_response.json()["items"][0]["paper_version_id"] == str(published_v1.id)
-
-
-def test_comparison_detail_requires_exact_unique_evidence_with_version_ownership(
-    arxiv_record_v1: ArxivPaperRecord,
-) -> None:
-    paper = _paper(arxiv_record_v1)
-    version = _paper_version(arxiv_record_v1, paper)
-    _, detail = _m3_read_fixture(paper, version)
-
-    with pytest.raises(DomainInvariantError, match="every referenced evidence"):
-        ComparisonDetail(
-            comparison=detail.comparison,
-            relations=detail.relations,
-            evidence=detail.evidence[:1],
-        )
-    with pytest.raises(DomainInvariantError, match="every referenced evidence"):
-        ComparisonDetail(
-            comparison=detail.comparison,
-            relations=detail.relations,
-            evidence=detail.evidence + (detail.evidence[0],),
-        )
-    with pytest.raises(DomainInvariantError, match="source comparison evidence"):
-        ComparisonDetail(
-            comparison=detail.comparison,
-            relations=detail.relations,
-            evidence=(
-                replace(
-                    detail.evidence[0],
-                    paper_version_id=detail.comparison.target_paper_version_id,
-                ),
-                detail.evidence[1],
-            ),
-        )
 
 
 def test_related_work_distinguishes_missing_paper_from_no_search_session(

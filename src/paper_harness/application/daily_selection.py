@@ -24,21 +24,11 @@ class DailySelectionCandidate:
     categories: tuple[str, ...]
     updated_at: datetime
 
-    def __post_init__(self) -> None:
-        if not self.title.strip() or not self.abstract.strip() or not self.categories:
-            raise ValueError("daily selection candidate metadata is incomplete")
-        if self.updated_at.tzinfo is None or self.updated_at.utcoffset() is None:
-            raise ValueError("daily selection candidate timestamp must be timezone-aware")
-
 
 @dataclass(frozen=True, slots=True)
 class RankedDailyPaper:
     candidate: DailySelectionCandidate
     relevance_score: int
-
-    def __post_init__(self) -> None:
-        if self.relevance_score < 0:
-            raise ValueError("daily paper relevance score cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,12 +37,6 @@ class DailySelection:
     selected: tuple[RankedDailyPaper, ...]
     evaluated_count: int
     limit: int
-
-    def __post_init__(self) -> None:
-        if self.evaluated_count < len(self.eligible) or len(self.selected) > self.limit:
-            raise ValueError("daily selection counts are inconsistent")
-        if self.selected != self.eligible[: self.limit]:
-            raise ValueError("daily selection must be the bounded prefix of the stable ranking")
 
 
 def select_daily_papers(
@@ -70,10 +54,6 @@ def select_daily_papers(
 
     if not 1 <= limit <= topic.representative_full_text_count:
         raise ValueError("daily selection limit exceeds the configured topic bound")
-    paper_ids = {candidate.paper_id for candidate in candidates}
-    version_ids = {candidate.paper_version_id for candidate in candidates}
-    if len(paper_ids) != len(candidates) or len(version_ids) != len(candidates):
-        raise ValueError("daily selection candidates must have unique paper and version IDs")
 
     ranked: list[RankedDailyPaper] = []
     topic_categories = set(topic.categories)

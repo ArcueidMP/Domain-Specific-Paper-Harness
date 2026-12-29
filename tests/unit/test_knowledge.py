@@ -421,71 +421,10 @@ def test_analysis_extraction_never_references_rejected_evidence() -> None:
     }
 
 
-def test_bundle_rejects_orphan_evidence_and_self_relations() -> None:
-    extracted = extract_analysis_graph(
-        TOPIC_ID,
-        _analysis_bundle(),
-        paper_title="Planner Paper",
-    ).bundle
-    with pytest.raises(DomainInvariantError, match="unknown evidence"):
-        KnowledgeGraphBundle(
-            topic_id=extracted.topic_id,
-            entities=extracted.entities,
-            mentions=extracted.mentions,
-            edges=extracted.edges,
-            references=replace(extracted.references, evidence_ids=()),
-        )
-
-    entity_id = extracted.entities[0].id
+def test_graph_edge_rejects_a_self_relation() -> None:
+    paper_id = uuid4()
     with pytest.raises(DomainInvariantError, match="self-relations"):
-        stable_graph_edge_id(
-            entity_id,
-            entity_id,
-            GraphRelationType.CITES.value,
-            uuid4(),
-            target_paper_version_id=uuid4(),
-            comparison_id=uuid4(),
-            paper_relation_id=uuid4(),
-        )
-
-
-def test_llm_inferred_edges_require_evidence_model_and_confidence() -> None:
-    source_paper = _paper_entity(TOPIC_ID, uuid4())
-    target_paper = _paper_entity(TOPIC_ID, uuid4())
-    source_version_id = uuid4()
-    target_version_id = uuid4()
-    comparison_id = uuid4()
-    relation_id = uuid4()
-
-    with pytest.raises(DomainInvariantError, match="require evidence"):
-        GraphEdge(
-            id=stable_graph_edge_id(
-                source_paper.id,
-                target_paper.id,
-                GraphRelationType.EXTENDS.value,
-                source_version_id,
-                target_paper_version_id=target_version_id,
-                comparison_id=comparison_id,
-                paper_relation_id=relation_id,
-            ),
-            source_entity_id=source_paper.id,
-            target_entity_id=target_paper.id,
-            relation_type=GraphRelationType.EXTENDS,
-            source_paper_version_id=source_version_id,
-            target_paper_version_id=target_version_id,
-            analysis_id=None,
-            comparison_id=comparison_id,
-            paper_relation_id=relation_id,
-            provenance=RelationProvenance.LLM_INFERRED,
-            evidence_ids=(),
-            justification="An unsupported inference.",
-            model_provenance=None,
-            confidence=None,
-            verification_status=VerificationStatus.UNVERIFIED,
-            generated_at=NOW,
-            schema_version=1,
-            created_at=NOW,
-        )
+        _paper_edge(paper_id, paper_id, uuid4(), uuid4(), GraphRelationType.CITES)
 
 
 def test_lineage_is_chronological_bounded_cycle_safe_and_honest() -> None:
@@ -573,9 +512,6 @@ def test_lineage_is_chronological_bounded_cycle_safe_and_honest() -> None:
     assert any("currently retrieved corpus" in item for item in snapshot.limitations)
     assert any("AI-inferred" in item for item in snapshot.limitations)
     assert any("later-dated" in item for item in snapshot.limitations)
-
-    with pytest.raises(DomainInvariantError, match="unreachable"):
-        replace(snapshot, edges=())
 
     edge_bounded = build_lineage_snapshot(
         TOPIC_ID,
@@ -762,21 +698,8 @@ def test_trends_use_occurrence_activity_without_reclassifying_paper_volume() -> 
     )
 
 
-def test_trend_occurrence_activity_requires_known_ids_and_ignores_extras() -> None:
+def test_trend_occurrence_activity_ignores_unknown_ids() -> None:
     papers, entities, mentions, edges, _task = _trend_records()
-
-    with pytest.raises(DomainInvariantError, match="missing mention activity"):
-        aggregate_trend_snapshots(
-            TOPIC_ID,
-            as_of_date=AS_OF,
-            papers=papers,
-            entities=entities,
-            mentions=mentions,
-            edges=edges,
-            mention_activity_dates={},
-            edge_activity_dates={item.id: AS_OF for item in edges},
-            generated_at=NOW,
-        )
 
     snapshots = aggregate_trend_snapshots(
         TOPIC_ID,

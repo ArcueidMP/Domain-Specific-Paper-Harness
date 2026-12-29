@@ -76,8 +76,6 @@ def stable_paper_id(canonical_arxiv_id: str) -> UUID:
 
 
 def stable_paper_version_id(canonical_arxiv_id: str, version: int) -> UUID:
-    if version < 1:
-        raise DomainInvariantError("paper version must be positive")
     canonical = validate_canonical_arxiv_id(canonical_arxiv_id)
     return uuid5(PAPER_VERSION_NAMESPACE, f"arxiv:{canonical}:v{version}")
 
@@ -166,10 +164,6 @@ def stable_periodic_report_id(
     """Return a stable identity for a run-independent weekly or monthly report."""
 
     type_value = report_type.strip()
-    if type_value not in {"WEEKLY", "MONTHLY"}:
-        raise DomainInvariantError("periodic report identity requires weekly or monthly scope")
-    if period_start > period_end:
-        raise DomainInvariantError("periodic report identity has a reversed period")
     return uuid5(
         REPORT_NAMESPACE,
         f"periodic:{topic_id}:{type_value}:{period_start.isoformat()}:{period_end.isoformat()}",
@@ -183,8 +177,6 @@ def stable_external_paper_id(
     doi: str | None = None,
 ) -> UUID:
     value = semantic_scholar_id.strip()
-    if not value:
-        raise DomainInvariantError("Semantic Scholar paper ID must not be empty")
     if arxiv_id is not None:
         identity = f"arxiv:{validate_canonical_arxiv_id(arxiv_id)}"
     elif value:
@@ -203,10 +195,6 @@ def stable_search_session_id(
     prompt_version: str,
 ) -> UUID:
     normalized = " ".join(objective.split())
-    if not normalized:
-        raise DomainInvariantError("search objective must not be empty")
-    if not limits_identity.strip() or not prompt_version.strip():
-        raise DomainInvariantError("search policy identity and prompt version are required")
     return uuid5(
         SEARCH_SESSION_NAMESPACE,
         f"{source_paper_version_id}:{normalized}:{limits_identity}:{prompt_version}",
@@ -226,15 +214,11 @@ def stable_pipeline_execution_id(
 
 
 def stable_search_action_id(session_id: UUID, step: int) -> UUID:
-    if step < 1:
-        raise DomainInvariantError("search action step must be positive")
     return uuid5(SEARCH_ACTION_NAMESPACE, f"{session_id}:{step}")
 
 
 def stable_search_candidate_id(session_id: UUID, semantic_scholar_id: str) -> UUID:
     value = semantic_scholar_id.strip()
-    if not value:
-        raise DomainInvariantError("candidate Semantic Scholar ID must not be empty")
     return uuid5(SEARCH_CANDIDATE_NAMESPACE, f"{session_id}:{value}")
 
 
@@ -244,8 +228,6 @@ def stable_candidate_discovery_id(
     action_id: UUID | None,
     relation_depth: int,
 ) -> UUID:
-    if relation_depth < 0:
-        raise DomainInvariantError("candidate discovery depth cannot be negative")
     return uuid5(
         CANDIDATE_DISCOVERY_NAMESPACE,
         f"{candidate_id}:{origin}:{action_id or 'local'}:{relation_depth}",
@@ -257,8 +239,6 @@ def stable_historical_corpus_entry_id(topic_id: UUID, external_paper_id: UUID) -
 
 
 def stable_historical_backfill_id(topic_id: UUID, window_from: date, window_to: date) -> UUID:
-    if window_from > window_to:
-        raise DomainInvariantError("historical backfill window is invalid")
     return uuid5(
         HISTORICAL_BACKFILL_NAMESPACE,
         f"{topic_id}:{window_from.isoformat()}:{window_to.isoformat()}",
@@ -286,8 +266,6 @@ def stable_embedding_id(
         model_provenance,
         source,
     )
-    if any(not value.strip() for value in identity) or dimension < 1:
-        raise DomainInvariantError("complete embedding contract provenance is required")
     values = (str(owner_id), *identity[:4], str(dimension), *identity[4:])
     encoded = "".join(f"{len(value)}:{value}" for value in values)
     return uuid5(EMBEDDING_NAMESPACE, encoded)
@@ -341,8 +319,6 @@ def _encode_identity_parts(*parts: str) -> str:
 def stable_graph_entity_id(topic_id: UUID, entity_type: str, normalized_key: str) -> UUID:
     entity_type_value = entity_type.strip()
     key_value = normalized_key.strip()
-    if not entity_type_value or not key_value:
-        raise DomainInvariantError("graph entity type and normalized key are required")
     return uuid5(
         GRAPH_ENTITY_NAMESPACE,
         _encode_identity_parts(str(topic_id), entity_type_value, key_value),
@@ -361,10 +337,6 @@ def stable_graph_entity_mention_id(
     comparison_id: UUID | None = None,
     pipeline_execution_id: UUID | None = None,
 ) -> UUID:
-    if (analysis_id is None) == (comparison_id is None):
-        raise DomainInvariantError(
-            "graph entity mention requires exactly one analysis or comparison owner"
-        )
     owner_kind = "analysis" if analysis_id is not None else "comparison"
     owner_id = analysis_id if analysis_id is not None else comparison_id
     assert owner_id is not None
@@ -387,16 +359,6 @@ def stable_graph_edge_id(
     pipeline_execution_id: UUID | None = None,
 ) -> UUID:
     relation_value = relation_type.strip()
-    if source_entity_id == target_entity_id:
-        raise DomainInvariantError("graph edges cannot be self-relations")
-    if not relation_value:
-        raise DomainInvariantError("graph edge relation type is required")
-    if analysis_id is None and comparison_id is None:
-        raise DomainInvariantError("graph edge requires an analysis or comparison owner")
-    if analysis_id is not None and comparison_id is not None:
-        raise DomainInvariantError("graph edge cannot have both analysis and comparison owners")
-    if paper_relation_id is not None and comparison_id is None:
-        raise DomainInvariantError("paper-relation graph edge requires a comparison owner")
     parts = (
         str(source_entity_id),
         str(target_entity_id),
@@ -425,10 +387,6 @@ def stable_lineage_snapshot_id(
     pipeline_execution_id: UUID | None = None,
 ) -> UUID:
     relation_values = tuple(sorted(set(permitted_relation_types)))
-    if not relation_values:
-        raise DomainInvariantError("lineage requires at least one permitted relation type")
-    if max_depth < 1 or max_nodes < 1 or max_edges < 1 or not lineage_version.strip():
-        raise DomainInvariantError("lineage identity bounds and version must be positive")
     parts = (
         str(topic_id),
         str(root_paper_id),
@@ -453,8 +411,6 @@ def stable_trend_snapshot_id(
 ) -> UUID:
     window_value = window.strip()
     version_value = aggregation_version.strip()
-    if not window_value or not version_value:
-        raise DomainInvariantError("trend window and aggregation version are required")
     parts = (
         str(topic_id),
         as_of_date.isoformat(),

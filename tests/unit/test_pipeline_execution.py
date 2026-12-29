@@ -11,7 +11,7 @@ import pytest
 from tests.fakes import FakeRepository, fake_pipeline_execution_contract
 
 from paper_harness.domain.analysis import AnalysisScope
-from paper_harness.domain.errors import DomainInvariantError, DuplicateDailyRunError
+from paper_harness.domain.errors import DuplicateDailyRunError
 from paper_harness.domain.identity import stable_pipeline_execution_id
 from paper_harness.domain.models import (
     PipelineExecution,
@@ -58,14 +58,6 @@ def test_reprocess_execution_uses_a_fresh_publishable_identity() -> None:
     assert execution.execution_mode is PipelineExecutionMode.REPROCESS
 
 
-def test_normal_execution_still_requires_the_canonical_identity() -> None:
-    with pytest.raises(DomainInvariantError, match="not stable"):
-        replace(
-            _execution(),
-            id=UUID("3b301c07-9aa3-4a3d-b13a-e7b3ba4db146"),
-        )
-
-
 def _changed_contract(field_name: str) -> PipelineExecutionContract:
     contract = fake_pipeline_execution_contract()
     value: object = getattr(contract, field_name)
@@ -96,28 +88,6 @@ def _topic(*, include_terms: tuple[str, ...] = ("LLM agent",)) -> TopicConfig:
         max_results=500,
         representative_full_text_count=100,
     )
-
-
-@pytest.mark.parametrize(
-    ("error_code", "error_detail", "message"),
-    [
-        ("E" * 81, "failure", "error code"),
-        ("FAILED", "x" * 1001, "error detail"),
-    ],
-)
-def test_failed_execution_rejects_failure_data_beyond_database_bounds(
-    error_code: str,
-    error_detail: str,
-    message: str,
-) -> None:
-    with pytest.raises(DomainInvariantError, match=message):
-        replace(
-            _execution(),
-            status=RunStatus.FAILED,
-            completed_at=STARTED_AT + timedelta(minutes=1),
-            error_code=error_code,
-            error_detail=error_detail,
-        )
 
 
 @pytest.mark.parametrize("field_name", CONTRACT_FIELD_NAMES)

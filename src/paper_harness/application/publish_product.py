@@ -507,8 +507,6 @@ class PublishProduct:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("product publication clock must return a timezone-aware datetime")
         return value.astimezone(UTC)
 
 

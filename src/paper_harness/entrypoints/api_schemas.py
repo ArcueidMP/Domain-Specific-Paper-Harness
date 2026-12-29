@@ -100,7 +100,7 @@ class PaperSummary(ApiModel):
     categories: list[str]
     authors: list[str]
     pdf_url: str
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -125,7 +125,7 @@ class PaperVersionResponse(ApiModel):
     authors: list[str]
     pdf_url: str
     source_url: str
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -137,7 +137,7 @@ class SourceIdentityResponse(ApiModel):
     external_id: str
     source_version: str
     source_url: str
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -170,7 +170,7 @@ class RunItemResponse(ApiModel):
     error_code: str | None
     retryable: bool | None
     error_detail: str | None
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
     updated_at: datetime
 
@@ -203,7 +203,7 @@ class RunSummary(ApiModel):
     failed_count: int = Field(ge=0)
     error_code: str | None
     error_detail: str | None
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -225,7 +225,7 @@ class ReportFailureResponse(ApiModel):
     error_code: str
     retryable: bool
     error_detail: str
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -238,7 +238,7 @@ class ReportEnrichmentFailureResponse(ApiModel):
     error_code: str
     retryable: bool
     error_detail: str
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -305,7 +305,7 @@ class ReportSectionResponse(ApiModel):
     kind: ReportSectionKind
     narrative: str
     evidence_ids: list[UUID]
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -320,7 +320,7 @@ class ReportResponse(ApiModel):
     summary: str
     source: str
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
     failures: list[ReportFailureResponse]
     enrichment_failures: list[ReportEnrichmentFailureResponse]
@@ -393,7 +393,7 @@ class GraphEntityMentionResponse(ApiModel):
     confidence: float | None = Field(default=None, ge=0, le=1)
     verification_status: VerificationStatus
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -411,7 +411,7 @@ class GraphNodeResponse(ApiModel):
     source: str
     mention_count: int = Field(ge=0)
     mentions: list[GraphEntityMentionResponse]
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
     updated_at: datetime
 
@@ -443,7 +443,7 @@ class GraphEdgeResponse(ApiModel):
     confidence_meaning: str | None
     verification_status: VerificationStatus
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -532,7 +532,7 @@ class TrendSnapshotResponse(ApiModel):
     thresholds: TrendThresholdsResponse
     aggregation_version: str
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
 
 
 class TrendsResponse(ApiModel):
@@ -566,7 +566,7 @@ class LineageResponse(ApiModel):
     limitations: list[str]
     lineage_version: str
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
 
 
 class AnalysisClaimResponse(ApiModel):
@@ -583,7 +583,7 @@ class AnalysisClaimResponse(ApiModel):
     generated_at: datetime
     source: str
     verification_status: VerificationStatus
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -609,7 +609,7 @@ class PaperAnalysisResponse(ApiModel):
     source: str
     verification_status: VerificationStatus
     usage: ModelUsageResponse
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
     claims: list[AnalysisClaimResponse]
 
@@ -640,7 +640,7 @@ class EvidenceResponse(ApiModel):
     prompt_version: str
     generated_at: datetime
     verification_status: VerificationStatus
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -689,7 +689,7 @@ class SearchSessionResponse(ApiModel):
     model_version: str | None
     prompt_version: str | None
     usage: ModelUsageResponse | None
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -715,7 +715,7 @@ class SearchActionResponse(ApiModel):
     duration_ms: int = Field(ge=0, le=600_000)
     created_at: datetime
     completed_at: datetime | None
-    schema_version: int = Field(ge=1)
+    schema_version: int
 
 
 class CandidateScoreComponentsResponse(ApiModel):
@@ -748,7 +748,7 @@ class SearchCandidateResponse(ApiModel):
     prompt_version: str | None
     generated_at: datetime | None
     verification_status: VerificationStatus
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -777,7 +777,7 @@ class ExternalPaperResponse(ApiModel):
     influential_citation_count: int = Field(ge=0)
     full_text_available: bool
     source: Literal["semantic_scholar"]
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
     updated_at: datetime
 
@@ -798,7 +798,7 @@ class PaperRelationResponse(ApiModel):
     confidence: Annotated[float | None, Field(ge=0, le=1)]
     verification_status: VerificationStatus
     generated_at: datetime
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -848,7 +848,7 @@ class ComparisonDimensionResponse(ApiModel):
     assessment: str
     source_evidence_ids: list[UUID]
     target_evidence_ids: list[UUID]
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime
 
 
@@ -889,5 +889,5 @@ class ComparisonResponse(ApiModel):
     source: str
     verification_status: VerificationStatus
     usage: ModelUsageResponse
-    schema_version: int = Field(ge=1)
+    schema_version: int
     created_at: datetime

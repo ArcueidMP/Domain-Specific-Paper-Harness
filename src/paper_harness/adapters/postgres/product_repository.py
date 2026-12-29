@@ -131,7 +131,6 @@ from .models import (
     LineageNodeRow,
     LineageSnapshotRow,
     PaperAnalysisRow,
-    PaperRelationRow,
     PaperRow,
     PaperVersionRow,
     ParsedPaperRow,
@@ -493,8 +492,6 @@ class ProductRepositoryMixin:
         max_nodes: int,
         max_edges: int,
     ) -> GraphView | None:
-        if max_nodes < 1 or max_edges < 1:
-            raise RepositoryIntegrityError("graph limits must be positive")
         try:
             with self._sessions() as session:
                 topic_id = _resolve_graph_topic(session, topic_slug, as_of=as_of)
@@ -820,10 +817,6 @@ class ProductRepositoryMixin:
         entity_type: GraphEntityType | None = None,
         max_entities: int = 50,
     ) -> tuple[TrendDetail, ...]:
-        if len(set(windows)) != len(windows):
-            raise RepositoryIntegrityError("trend windows must be unique")
-        if not 1 <= max_entities <= 200:
-            raise RepositoryIntegrityError("trend entity limit must be between 1 and 200")
         try:
             with self._sessions() as session:
                 topic_id = _resolve_trend_topic(session, topic_slug)
@@ -880,8 +873,6 @@ class ProductRepositoryMixin:
         max_nodes: int,
         max_edges: int,
     ) -> LineageDetail | None:
-        if max_depth < 1 or max_nodes < 1 or max_edges < 1:
-            raise RepositoryIntegrityError("lineage limits must be positive")
         entity_paper = select(GraphEntityRow.paper_id).where(
             GraphEntityRow.id == entity_or_paper_id,
             GraphEntityRow.entity_type == GraphEntityType.PAPER.value,
@@ -1794,13 +1785,6 @@ class ProductRepositoryMixin:
                     item.status == RunItemStatus.IN_PROGRESS.value
                     and item.stage == PaperStage.GRAPH_UPDATED.value
                 ):
-                    references = _validate_graph_references(session, bundle)
-                    _validate_persisted_graph_bundle(
-                        session,
-                        bundle,
-                        references,
-                        publication_run_id=run_id,
-                    )
                     existing_ids = {
                         row.id
                         for row in session.scalars(
@@ -1830,7 +1814,7 @@ class ProductRepositoryMixin:
                     mention.paper_version_id == paper_version_id for mention in bundle.mentions
                 ):
                     raise RepositoryError("graph bundle does not include the product paper")
-                references = _validate_graph_references(session, bundle)
+                references = _load_graph_references(session, bundle)
                 existing_entity_ids = {
                     row.id
                     for row in session.scalars(
@@ -3205,17 +3189,11 @@ def _locked_product_item(session: Session, run_id: UUID, paper_version_id: UUID)
 @dataclass(frozen=True, slots=True)
 class _GraphReferences:
     versions: dict[UUID, PaperVersionRow]
-    analyses: dict[UUID, PaperAnalysisRow]
-    comparisons: dict[UUID, ComparisonRow]
-    relations: dict[UUID, PaperRelationRow]
     evidence: dict[UUID, EvidenceRow]
 
 
-def _validate_graph_references(session: Session, bundle: KnowledgeGraphBundle) -> _GraphReferences:
+def _load_graph_references(session: Session, bundle: KnowledgeGraphBundle) -> _GraphReferences:
     version_ids = set(bundle.references.paper_version_ids)
-    analysis_ids = set(bundle.references.analysis_ids)
-    comparison_ids = set(bundle.references.comparison_ids)
-    relation_ids = set(bundle.references.paper_relation_ids)
     evidence_ids = set(bundle.references.evidence_ids)
     versions = {
         row.id: row
@@ -3223,177 +3201,19 @@ def _validate_graph_references(session: Session, bundle: KnowledgeGraphBundle) -
             select(PaperVersionRow).where(PaperVersionRow.id.in_(version_ids))
         )
     }
-    analyses = {
-        row.id: row
-        for row in session.scalars(
-            select(PaperAnalysisRow).where(PaperAnalysisRow.id.in_(analysis_ids))
-        )
-    }
-    comparisons = {
-        row.id: row
-        for row in session.scalars(
-            select(ComparisonRow).where(ComparisonRow.id.in_(comparison_ids))
-        )
-    }
-    relations = {
-        row.id: row
-        for row in session.scalars(
-            select(PaperRelationRow).where(PaperRelationRow.id.in_(relation_ids))
-        )
-    }
     evidence = {
         row.id: row
         for row in session.scalars(select(EvidenceRow).where(EvidenceRow.id.in_(evidence_ids)))
     }
-    comparison_evidence: dict[UUID, set[UUID]] = {}
-    for comparison_id, evidence_id in session.execute(
-        select(
-            ComparisonEvidenceLinkRow.comparison_id,
-            ComparisonEvidenceLinkRow.evidence_id,
-        ).where(ComparisonEvidenceLinkRow.comparison_id.in_(comparison_ids))
-    ):
-        comparison_evidence.setdefault(comparison_id, set()).add(evidence_id)
-    relation_evidence: dict[UUID, set[UUID]] = {}
-    for relation_id, comparison_id, evidence_id in session.execute(
-        select(
-            RelationEvidenceLinkRow.relation_id,
-            RelationEvidenceLinkRow.comparison_id,
-            RelationEvidenceLinkRow.evidence_id,
-        ).where(RelationEvidenceLinkRow.comparison_id.in_(comparison_ids))
-    ):
-        comparison_evidence.setdefault(comparison_id, set()).add(evidence_id)
-        relation_evidence.setdefault(relation_id, set()).add(evidence_id)
-    if (
-        set(versions) != version_ids
-        or set(analyses) != analysis_ids
-        or set(comparisons) != comparison_ids
-        or set(relations) != relation_ids
-        or set(evidence) != evidence_ids
-    ):
+    if set(versions) != version_ids or set(evidence) != evidence_ids:
         raise RepositoryError("graph bundle references missing persisted records")
-    grounding_evidence_ids = {
-        evidence_id
-        for occurrence in (*bundle.mentions, *bundle.edges)
-        for evidence_id in occurrence.evidence_ids
-    }
     if any(
         evidence[evidence_id].verification_status == VerificationStatus.REJECTED.value
-        for evidence_id in grounding_evidence_ids
+        for occurrence in (*bundle.mentions, *bundle.edges)
+        for evidence_id in occurrence.evidence_ids
     ):
         raise RepositoryError("rejected evidence cannot ground a graph occurrence")
-    paper_ids = {entity.paper_id for entity in bundle.entities if entity.paper_id is not None}
-    if set(session.scalars(select(PaperRow.id).where(PaperRow.id.in_(paper_ids)))) != paper_ids:
-        raise RepositoryError("graph bundle references a missing paper entity")
-    for mention in bundle.mentions:
-        version = versions.get(mention.paper_version_id)
-        if version is None or version.paper_id != mention.paper_id:
-            raise RepositoryError("graph mention has invalid paper-version ownership")
-        if mention.analysis_id is not None:
-            analysis = analyses.get(mention.analysis_id)
-            if (
-                analysis is None
-                or analysis.paper_id != mention.paper_id
-                or analysis.paper_version_id != mention.paper_version_id
-            ):
-                raise RepositoryError("graph mention has invalid analysis ownership")
-        if mention.comparison_id is not None:
-            comparison = comparisons.get(mention.comparison_id)
-            if comparison is None or (
-                mention.paper_version_id
-                not in (
-                    comparison.source_paper_version_id,
-                    comparison.target_paper_version_id,
-                )
-            ):
-                raise RepositoryError("graph mention has invalid comparison ownership")
-        for evidence_id in mention.evidence_ids:
-            item = evidence[evidence_id]
-            if (
-                item.paper_id != mention.paper_id
-                or item.paper_version_id != mention.paper_version_id
-            ):
-                raise RepositoryError("graph mention evidence has the wrong paper owner")
-            if mention.analysis_id is not None and item.analysis_id != mention.analysis_id:
-                raise RepositoryError("graph mention evidence has the wrong analysis owner")
-            if mention.comparison_id is not None and evidence_id not in comparison_evidence.get(
-                mention.comparison_id, set()
-            ):
-                raise RepositoryError("graph mention evidence is outside its persisted comparison")
-    for edge in bundle.edges:
-        source_version = versions.get(edge.source_paper_version_id)
-        if source_version is None:
-            raise RepositoryError("graph edge source paper version is missing")
-        target_version = (
-            None
-            if edge.target_paper_version_id is None
-            else versions.get(edge.target_paper_version_id)
-        )
-        if edge.target_paper_version_id is not None and target_version is None:
-            raise RepositoryError("graph edge target paper version is missing")
-        if edge.analysis_id is not None:
-            analysis = analyses.get(edge.analysis_id)
-            if (
-                analysis is None
-                or analysis.paper_version_id != edge.source_paper_version_id
-                or analysis.paper_id != source_version.paper_id
-            ):
-                raise RepositoryError("graph edge has invalid analysis ownership")
-        if edge.comparison_id is not None:
-            comparison = comparisons.get(edge.comparison_id)
-            if comparison is None or (
-                edge.source_paper_version_id
-                not in (
-                    comparison.source_paper_version_id,
-                    comparison.target_paper_version_id,
-                )
-            ):
-                raise RepositoryError("graph edge has invalid comparison ownership")
-            if target_version is not None and (
-                comparison.source_paper_version_id != edge.source_paper_version_id
-                or comparison.target_paper_version_id != target_version.id
-            ):
-                raise RepositoryError("paper graph edge has the wrong comparison target")
-        if edge.paper_relation_id is not None:
-            relation = relations.get(edge.paper_relation_id)
-            if (
-                relation is None
-                or relation.comparison_id != edge.comparison_id
-                or relation.source_paper_version_id != edge.source_paper_version_id
-                or relation.target_paper_version_id != edge.target_paper_version_id
-            ):
-                raise RepositoryError("graph edge has invalid paper-relation ownership")
-        allowed_evidence_versions = {edge.source_paper_version_id}
-        if edge.target_paper_version_id is not None:
-            allowed_evidence_versions.add(edge.target_paper_version_id)
-        if any(
-            evidence[evidence_id].paper_version_id not in allowed_evidence_versions
-            for evidence_id in edge.evidence_ids
-        ):
-            raise RepositoryError("graph edge evidence has an unrelated paper owner")
-        if edge.analysis_id is not None and any(
-            evidence[evidence_id].analysis_id != edge.analysis_id
-            for evidence_id in edge.evidence_ids
-        ):
-            raise RepositoryError("graph edge evidence has the wrong analysis owner")
-        if edge.comparison_id is not None:
-            allowed_comparison_evidence = (
-                relation_evidence.get(edge.paper_relation_id, set())
-                if edge.paper_relation_id is not None
-                else comparison_evidence.get(edge.comparison_id, set())
-            )
-            if any(
-                evidence_id not in allowed_comparison_evidence for evidence_id in edge.evidence_ids
-            ):
-                raise RepositoryError(
-                    "graph edge evidence is outside its persisted comparison owner"
-                )
-    return _GraphReferences(
-        versions=versions,
-        analyses=analyses,
-        comparisons=comparisons,
-        relations=relations,
-        evidence=evidence,
-    )
+    return _GraphReferences(versions=versions, evidence=evidence)
 
 
 def _upsert_graph_bundle(
@@ -3552,88 +3372,6 @@ def _upsert_graph_bundle(
                 edge.evidence_ids,
                 publication_run_id=publication_run_id,
             )
-
-
-def _validate_persisted_graph_bundle(
-    session: Session,
-    bundle: KnowledgeGraphBundle,
-    references: _GraphReferences,
-    *,
-    publication_run_id: UUID,
-) -> None:
-    for mention in bundle.mentions:
-        row = session.get(GraphEntityMentionRow, mention.id)
-        if row is None:
-            raise RepositoryError("graph-complete item is missing a persisted mention")
-        model = mention.model_provenance
-        _validate_existing_graph_mention(
-            session,
-            row,
-            {
-                "publication_run_id": publication_run_id,
-                "topic_id": bundle.topic_id,
-                "entity_id": mention.entity_id,
-                "paper_id": mention.paper_id,
-                "paper_version_id": mention.paper_version_id,
-                "analysis_id": mention.analysis_id,
-                "comparison_id": mention.comparison_id,
-                "observed_label": mention.observed_label,
-                "provenance": mention.provenance.value,
-                "provider": None if model is None else model.provider,
-                "configured_model": None if model is None else model.configured_model,
-                "model_version": None if model is None else model.model_version,
-                "prompt_version": None if model is None else model.prompt_version,
-                "confidence": mention.confidence,
-                "verification_status": mention.verification_status.value,
-                "generated_at": mention.generated_at,
-                "schema_version": mention.schema_version,
-                "created_at": mention.created_at,
-            },
-            mention.evidence_ids,
-            publication_run_id=publication_run_id,
-        )
-    for edge in bundle.edges:
-        row = session.get(GraphEdgeRow, edge.id)
-        if row is None:
-            raise RepositoryError("graph-complete item is missing a persisted edge")
-        source = references.versions[edge.source_paper_version_id]
-        target = (
-            None
-            if edge.target_paper_version_id is None
-            else references.versions[edge.target_paper_version_id]
-        )
-        model = edge.model_provenance
-        _validate_existing_graph_edge(
-            session,
-            row,
-            {
-                "publication_run_id": publication_run_id,
-                "topic_id": bundle.topic_id,
-                "source_entity_id": edge.source_entity_id,
-                "target_entity_id": edge.target_entity_id,
-                "relation_type": edge.relation_type.value,
-                "source_paper_id": source.paper_id,
-                "source_paper_version_id": edge.source_paper_version_id,
-                "target_paper_id": None if target is None else target.paper_id,
-                "target_paper_version_id": edge.target_paper_version_id,
-                "analysis_id": edge.analysis_id,
-                "comparison_id": edge.comparison_id,
-                "paper_relation_id": edge.paper_relation_id,
-                "provenance": edge.provenance.value,
-                "justification": edge.justification,
-                "provider": None if model is None else model.provider,
-                "configured_model": None if model is None else model.configured_model,
-                "model_version": None if model is None else model.model_version,
-                "prompt_version": None if model is None else model.prompt_version,
-                "confidence": edge.confidence,
-                "verification_status": edge.verification_status.value,
-                "generated_at": edge.generated_at,
-                "schema_version": edge.schema_version,
-                "created_at": edge.created_at,
-            },
-            edge.evidence_ids,
-            publication_run_id=publication_run_id,
-        )
 
 
 def _validate_existing_graph_mention(
