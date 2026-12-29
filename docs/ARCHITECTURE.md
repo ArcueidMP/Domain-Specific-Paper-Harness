@@ -2,21 +2,20 @@
 
 ## System context
 
-Domain-Specific Paper Harness is a private multi-topic research-intelligence
+Domain-Specific Paper Harness is a self-hosted multi-topic research-intelligence
 product. It continuously discovers arXiv papers, analyzes
 selected full text, retrieves approved historical work, creates traceable
 comparisons, and publishes a provenance-aware graph, trends, lineages, and
 reports.
 
-The system is a Ports-and-Adapters modular monolith with three independently
-deployed runtime units:
+The system is a Ports-and-Adapters modular monolith with three runtime units:
 
 1. `web-api` serves FastAPI under `/api/v1`, health endpoints, and the compiled
    React application.
-2. `daily` runs one bounded Cloud Run Job per TopicConfig through atomic product
-   publication; all topic Jobs share the same image and runtime dependencies.
-3. `grobid` is the sole scientific PDF parser and is an IAM-private Cloud Run
-   service.
+2. `daily` runs one bounded pipeline per TopicConfig through atomic product
+   publication; every topic uses the same image and runtime dependencies.
+3. `grobid` is the sole scientific PDF parser and is reachable only from the
+   Daily runtime.
 
 PostgreSQL 15 or newer with pgvector is the only persistence contract. All
 first-party Python uses CPython 3.13.13. GROBID is a separate Java service.
@@ -101,7 +100,7 @@ topic's cursor used by scheduled NORMAL executions.
 External calls happen outside write transactions. Every phase has bounded
 timeouts, retries, candidate counts, search steps, queue size, citation depth,
 paper counts, and comparison counts. A global deadline encloses the application
-pipeline and is shorter than the Cloud Run task timeout.
+pipeline.
 
 ## Structured analysis and evidence
 
@@ -221,34 +220,6 @@ and canonical arXiv IDs within one topic before applying pagination. It returns
 lightweight node matches; the existing graph endpoint supplies the selected
 neighborhood and evidence. Search never reads unpublished graph staging.
 
-## Optional public Demo data boundary
-
-The optional public Demo reuses the same normalized PostgreSQL model without
-giving a public runtime access to production tables. Production remains in the
-default `public` schema. Demo data is materialized into a separately migrated
-`demo` schema with its own `alembic_version`.
-
-Two non-inheriting PostgreSQL roles enforce the boundary. The synchronization
-role owns `demo`, can read only explicit production columns required by the
-snapshot policy, and cannot write `public`. The read role can select `demo` and
-cannot select `public` or write either schema. Both use `demo,pg_catalog` as
-their runtime search path; Alembic temporarily includes `public` only to resolve
-the existing pgvector extension type.
-
-Synchronization starts from every topic/date's latest non-smoke complete or
-partial product publication and current periodic reports, then computes the
-referential closure for reports, papers, analyses, evidence, comparisons,
-related work, graph, trends, lineage, and required run provenance. Raw parsed
-content, embeddings, cursors, and historical backfill bookkeeping remain empty
-in `demo`. Free-form diagnostics are redacted while stable codes and structured
-usage metrics remain visible.
-
-The complete target replacement is one repeatable-read transaction using
-explicit server-side column projections. A revision mismatch or write failure
-rolls back and leaves the preceding Demo snapshot readable. The independent
-post-CI workflow may fail visibly but is not a production CI, deployment, or
-Daily publication dependency.
-
 ## Read API and web product
 
 FastAPI is online and read-oriented. It serves the required topics, daily
@@ -259,7 +230,8 @@ head; it never migrates or runs pipeline work.
 The React application consumes types generated from FastAPI OpenAPI. It includes
 dashboard, daily history, paper/evidence detail, comparison, graph, trends,
 lineage, report, and run/failure views. The browser has no database or provider
-credential and relies on the cloud identity boundary.
+credential. The API has no sign-in of its own, so it stays on loopback or behind
+external access control.
 
 ## Persistence and transactions
 
@@ -273,34 +245,15 @@ protect real invariants. External work is validated before a transactional
 write. Evidence, relations, comparisons, and publication rows cannot reference
 missing or half-written records.
 
-## Runtime and deployment
+## Runtime
 
 Local Compose binds ports to loopback and applies non-root execution,
 read-only filesystems, dropped capabilities, no-new-privileges, CPU/memory/PID
 limits, tmpfs scratch space, health checks, and graceful stops. Image bases are
-digest-pinned and the build context excludes secrets, Terraform state, backups,
-PDFs, models, caches, logs, and generated frontend output.
+digest-pinned and the build context excludes secrets, backups, PDFs, models, caches, logs, and generated frontend output.
 
-Terraform declares:
-
-- required APIs, Artifact Registry, Secret Manager containers, and dedicated
-  service accounts;
-- a one-task, zero-retry Alembic migration Job;
-- IAP-protected Web/API with the owner as the sole application accessor;
-- IAM-private GROBID callable only by the Daily identity;
-- the bounded topic Daily Jobs with fixed numeric secret versions; and
-- staggered `Asia/Kuala_Lumpur` Scheduler targets, paused by default before
-  production acceptance and enabled after verification.
-
-All Cloud Run services use zero minimum instances. Terraform contains no public
-principal, project-wide runtime role, Cloud SQL, load balancer, VM, Kubernetes,
-Redis, VPC connector, NAT, or exported service-account key.
-
-Operations are direct: build images, resolve immutable digests, inspect and
-apply Terraform, run migration, verify private runtime, run every topic Job,
-verify persisted output, then enable each Scheduler after its corresponding Job
-is accepted. Deployment scripts do not grant temporary IAM roles or maintain a
-parallel release-state database.
+There is no cloud deployment. The Google Cloud setup used until late 2026 was
+retired, and its Terraform, scripts, and identity code were removed.
 
 ## Upstream reuse
 
@@ -321,12 +274,11 @@ Upstream decisions are recorded in `docs/reuse-register.yaml` and
 runtime pins, frozen dependencies, backend/frontend quality, generated contract
 drift, deterministic tests, PostgreSQL repositories, a clean migration,
 browser flows, Compose, focused image builds, dependency-license policy,
-Terraform formatting and validation, repository hygiene, and persistence
-integration.
+repository hygiene, and persistence integration.
 
-During iteration, run only focused unit, contract, static, and infrastructure
-checks for the changed boundary. Run the canonical entrypoint once when the
-source and production state are ready for a milestone or release commit.
+During iteration, run only focused unit, contract, and static checks for the
+changed boundary. Run the canonical entrypoint once when the source is ready for
+a milestone or release commit.
 
 Default verification has no live DeepSeek, Semantic Scholar, GROBID, or cloud
 dependency. Live provider checks are explicitly opt-in and fail clearly when

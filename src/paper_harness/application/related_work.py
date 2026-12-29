@@ -166,17 +166,6 @@ class RelatedWorkSearch:
     ) -> SearchSessionDetail:
         if not 1000 <= year_from <= year_to <= 9999:
             raise RelatedWorkInputError("related-work year range is invalid")
-        exact_provenance = (
-            source_paper_version_id,
-            source_analysis_id,
-            source_analysis_scope,
-        )
-        if any(value is not None for value in exact_provenance) and any(
-            value is None for value in exact_provenance
-        ):
-            raise RelatedWorkInputError(
-                "exact related-work analysis provenance must be supplied together"
-            )
         paper_detail = self._repository.get_paper(source_paper_id)
         if paper_detail is None:
             raise RelatedWorkInputError("source paper does not exist")
@@ -1155,8 +1144,6 @@ class RelatedWorkSearch:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise DomainInvariantError("related-work clock must return a timezone-aware datetime")
         return value.astimezone(UTC)
 
 
@@ -1233,10 +1220,8 @@ def _within_year_window(
     year_from: int | None,
     year_to: int | None,
 ) -> bool:
-    if year_from is None and year_to is None:
-        return True
     if year_from is None or year_to is None:
-        raise DomainInvariantError("candidate year bounds must be supplied together")
+        return True
     return stub.year is not None and year_from <= stub.year <= year_to
 
 

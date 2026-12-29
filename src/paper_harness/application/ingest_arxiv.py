@@ -53,8 +53,6 @@ class IngestArxiv:
         self._arxiv = arxiv
         self._repository = repository
         self._clock = clock or (lambda: datetime.now(UTC))
-        if not 1 <= max_total_seconds <= ARXIV_DISCOVERY_SECONDS or not 1 <= max_pages <= 100:
-            raise ValueError("arXiv discovery budget must be within 900 seconds and 100 pages")
         self._monotonic = monotonic
         self._max_total_seconds = max_total_seconds
         self._max_pages = max_pages
@@ -321,8 +319,6 @@ class IngestArxiv:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("ingestion clock must return a timezone-aware datetime")
         return value.astimezone(UTC)
 
 

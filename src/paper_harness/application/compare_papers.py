@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from paper_harness.domain.analysis import VerificationStatus
-from paper_harness.domain.errors import DomainInvariantError
 from paper_harness.domain.historical import (
     COMPARISON_DIMENSION_ORDER,
     CandidateOrigin,
@@ -248,8 +247,6 @@ class ComparePapers:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise DomainInvariantError("comparison clock must return a timezone-aware datetime")
         return value.astimezone(UTC)
 
 

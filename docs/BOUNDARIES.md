@@ -87,8 +87,7 @@ actual identity promotion or alias merging still rekeys those records atomically
 
 FastAPI never starts the Daily pipeline. There is no public run endpoint,
 startup task, `BackgroundTasks` workflow, in-process scheduler, permanent
-worker, or message bus. Operators use the project CLI or the protected Cloud Run
-Job.
+worker, or message bus. Operators use the project CLI.
 
 The pipeline validates configuration, database/head, GROBID, DeepSeek,
 authenticated Semantic Scholar, and the offline SPECTER2 artifact before
@@ -137,8 +136,7 @@ metadata from the Daily report.
 
 Actual graph, trend, and lineage computation failures are separate typed
 diagnostics in the immutable report. Their stable codes and scopes survive API
-readback; diagnostic details are excluded from model input and redacted in Demo
-snapshots. Insufficient data and failed computation are different outcomes.
+readback; diagnostic details are excluded from model input. Insufficient data and failed computation are different outcomes.
 
 Graph relations distinguish metadata-explicit, text-explicit,
 deterministically derived, LLM-inferred, and human-verified provenance.
@@ -151,25 +149,21 @@ windows remain visible.
 
 ## Runtime and secret boundaries
 
-The three runtime identities are separated:
+Each runtime receives only the configuration it needs:
 
-- Web/API can read only `DATABASE_URL` and contains no provider key.
-- Daily can read `DATABASE_URL`, DeepSeek, and Semantic Scholar versions and can
-  invoke private GROBID.
-- Migration can read only `DATABASE_URL` and runs only Alembic.
+- Web/API reads only `DATABASE_URL` and contains no provider key.
+- Daily reads `DATABASE_URL` and the DeepSeek and Semantic Scholar keys, and
+  calls private GROBID.
+- Migrations read only `DATABASE_URL` and run only Alembic.
 
-Scheduler has its own identity and can invoke only the corresponding topic
-Daily Jobs. GROBID has no secret accessor. The browser receives no database URL,
-provider key, service credential, or direct database access.
-
-Terraform references fixed enabled numeric Secret Manager versions. Secret
-values do not enter Git, `.tfvars`, plans, state, images, logs, frontend code,
-or command arguments. Long-lived service-account JSON keys are prohibited.
+The browser receives no database URL, provider key, or direct database access.
+Secret values do not enter Git, images, logs, frontend code, or command
+arguments.
 
 ## Code boundaries
 
 The domain imports no FastAPI, SQLAlchemy, arxiv.py, provider client, parser,
-embedding implementation, or Google Cloud SDK. External behavior enters through
+or embedding implementation. External behavior enters through
 typed adapters and explicit ports. Test doubles are physically and logically
 outside production wiring.
 
@@ -192,25 +186,6 @@ from referring to missing owners.
 Alembic is explicit and never runs during API startup. Readiness requires the
 configured schema's version table to equal the application head. Existing
 merged migration files are immutable; schema changes add a new revision.
-
-## Public Demo data boundary
-
-The optional Demo uses the same database instance but never the production
-runtime credential. `public` remains authoritative production state and `demo`
-is a replaceable read snapshot. The synchronization role has column-level
-production reads and Demo writes; the read role has Demo `SELECT` only. Neither
-role inherits production privileges, and neither can create or write in
-`public`.
-
-Every model table is explicitly classified as copied or excluded. Canonical
-publication artifacts and their reference closure are copied without per-item
-approval. Raw parsed content, embeddings, cursors, and backfill bookkeeping are
-excluded; free-form diagnostics are redacted. New unclassified model tables
-make verification fail rather than becoming public implicitly.
-
-Snapshot replacement is transactional. A migration mismatch or synchronization
-failure preserves the last committed Demo data and has no effect on production
-publication or deployment.
 
 ## Failure and publication boundary
 
@@ -238,20 +213,11 @@ latest successful revision for that topic and logical date. Reprocessing uses
 the logical-date lookback without advancing that topic's scheduled-ingestion
 cursor.
 
-## Cloud boundary
+## Network boundary
 
-The browser reaches Web/API only through direct Cloud Run IAP and the configured
-owner allowlist. GROBID accepts only the Daily service account. Scheduler accepts
-no browser traffic and uses OAuth to call the Cloud Run Jobs API.
-
-Terraform declares no public principal, broad project runtime role, Cloud SQL,
-VM, Kubernetes, Redis, fixed-cost load balancer, VPC connector, Cloud NAT, or
-exported key. All Cloud Run services use zero minimum instances where supported.
-
-Cloud changes are explicit: inspect a plan, apply it directly, execute migration
-and Daily Jobs directly, and enable each Scheduler only after successful
-production data verification. Operator scripts do not add IAM roles or retain a
-second source of truth for deployed cloud state.
+Local services bind to loopback. The API has no sign-in of its own and must not
+be exposed beyond loopback without access control in front of it. No cloud
+resources are declared or managed by this repository.
 
 ## Build and release boundary
 
@@ -260,15 +226,13 @@ ports bind to loopback. Read-only filesystems, dropped capabilities,
 no-new-privileges, resource limits, tmpfs, probes, and stop windows are applied
 where supported.
 
-The build context excludes secrets, environment files, Terraform state, plans,
-backups, exports, PDFs, model caches, logs, and generated frontend output. The
+The build context excludes secrets, environment files, backups, exports, PDFs, model caches, logs, and generated frontend output. The
 Daily production target prepares the pinned SPECTER2 artifact; the default
 verification target never downloads model weights.
 
 Use focused checks for the changed boundary during implementation, then run the
-single canonical verification when source and production acceptance are ready
-for a milestone or release commit. Release remains blocked by a failed final
+single canonical verification when the source is ready for a milestone or
+release commit. Release remains blocked by a failed final
 canonical check, a modified merged migration, generated contract drift,
 credential-shaped content, missing license material, an unpinned required
-image/action, a failing image build, a destructive or public Terraform plan, a
-non-immutable runtime image reference, or an invalid secret version.
+image/action, or a failing image build.

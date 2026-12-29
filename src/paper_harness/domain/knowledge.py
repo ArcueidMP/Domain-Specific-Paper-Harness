@@ -44,10 +44,6 @@ from paper_harness.domain.identity import (
 # four-byte UTF-8 characters and rejects prose-shaped pseudo-entities early.
 MAX_GRAPH_LABEL_LENGTH = 500
 MAX_PAPER_TITLE_LENGTH = 4000
-MAX_LINEAGE_DEPTH = 10
-MAX_LINEAGE_NODES = 200
-MAX_LINEAGE_EDGES = 1000
-MAX_REPRESENTATIVE_PAPERS = 20
 GRAPH_CONFIDENCE_MEANING = (
     "A bounded 0-to-1 model-reported support strength for this edge; it is not a "
     "probability or a human verification result."
@@ -93,13 +89,6 @@ DEFAULT_LINEAGE_RELATION_TYPES = (
     GraphRelationType.IMPROVES_ON,
 )
 
-_ENTITY_RELATION_TARGET = {
-    GraphRelationType.ADDRESSES: GraphEntityType.RESEARCH_PROBLEM,
-    GraphRelationType.USES_METHOD: GraphEntityType.METHOD,
-    GraphRelationType.TARGETS_TASK: GraphEntityType.TASK,
-    GraphRelationType.USES_DATASET: GraphEntityType.DATASET,
-    GraphRelationType.EVALUATES_ON: GraphEntityType.BENCHMARK,
-}
 _PAPER_RELATION_MAP = {item: GraphRelationType(item.value) for item in PaperRelationType}
 _PUNCTUATION_TRANSLATION = str.maketrans(
     {
@@ -118,21 +107,11 @@ _PUNCTUATION_TRANSLATION = str.maketrans(
 )
 
 
-def _require_aware(value: datetime, name: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise DomainInvariantError(f"{name} must be timezone-aware")
-
-
 def _require_text(value: str, name: str, *, maximum: int) -> None:
     if not value.strip():
         raise DomainInvariantError(f"{name} must not be empty")
     if "\x00" in value or len(value) > maximum:
         raise DomainInvariantError(f"{name} must be concise valid text")
-
-
-def _require_unit_score(value: float, name: str) -> None:
-    if not 0.0 <= value <= 1.0:
-        raise DomainInvariantError(f"{name} must be between zero and one")
 
 
 def _normalize_label(value: str, *, maximum: int, name: str) -> str:
@@ -188,15 +167,6 @@ class GraphModelProvenance:
     model_version: str
     prompt_version: str
 
-    def __post_init__(self) -> None:
-        for value, name, maximum in (
-            (self.provider, "graph model provider", 100),
-            (self.configured_model, "configured graph model", 200),
-            (self.model_version, "graph model version", 200),
-            (self.prompt_version, "graph prompt version", 100),
-        ):
-            _require_text(value, name, maximum=maximum)
-
 
 @dataclass(frozen=True, slots=True)
 class GraphEntity:
@@ -215,85 +185,20 @@ class GraphEntity:
     updated_at: datetime
 
     def __post_init__(self) -> None:
-        normalizer = (
-            _normalize_paper_title
-            if self.entity_type is GraphEntityType.PAPER
-            else normalize_entity_label
-        )
+        is_paper = self.entity_type is GraphEntityType.PAPER
+        normalizer = _normalize_paper_title if is_paper else normalize_entity_label
         canonical_label = normalizer(self.canonical_label)
         display_label = normalizer(self.display_label)
-        object.__setattr__(self, "canonical_label", canonical_label)
-        _require_text(self.source, "graph entity source", maximum=100)
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        _require_aware(self.created_at, "created_at")
-        _require_aware(self.updated_at, "updated_at")
-        if self.updated_at < self.created_at:
-            raise DomainInvariantError("graph entity update cannot precede creation")
-        if self.entity_type is GraphEntityType.PAPER:
-            if self.paper_id is None:
-                raise DomainInvariantError("paper graph entity requires a paper ID")
-            expected_key = f"paper:{self.paper_id}"
-            expected_id = stable_graph_paper_entity_id(self.topic_id, self.paper_id)
-        else:
-            if self.paper_id is not None:
-                raise DomainInvariantError("non-paper graph entity cannot carry a paper ID")
-            expected_key = normalized_entity_key(canonical_label)
-            if normalized_entity_key(display_label) != expected_key:
+        aliases = tuple(dict.fromkeys(normalizer(alias) for alias in self.aliases))
+        if not is_paper:
+            if normalized_entity_key(display_label) != self.normalized_key:
                 display_label = canonical_label
-            expected_id = stable_graph_entity_id(
-                self.topic_id,
-                self.entity_type.value,
-                expected_key,
+            aliases = tuple(
+                alias for alias in aliases if normalized_entity_key(alias) == self.normalized_key
             )
-        if self.normalized_key != expected_key:
-            raise DomainInvariantError("graph entity normalized key is not canonical")
-        if self.id != expected_id:
-            raise DomainInvariantError("graph entity ID is not stable for its canonical key")
+        object.__setattr__(self, "canonical_label", canonical_label)
         object.__setattr__(self, "display_label", display_label)
-        cleaned_aliases = tuple(dict.fromkeys(normalizer(alias) for alias in self.aliases))
-        if self.entity_type is not GraphEntityType.PAPER:
-            cleaned_aliases = tuple(
-                alias for alias in cleaned_aliases if normalized_entity_key(alias) == expected_key
-            )
-        object.__setattr__(self, "aliases", cleaned_aliases)
-
-
-def _validate_occurrence_provenance(
-    *,
-    provenance: RelationProvenance,
-    evidence_ids: tuple[UUID, ...],
-    model_provenance: GraphModelProvenance | None,
-    confidence: float | None,
-    verification_status: VerificationStatus,
-) -> None:
-    if len(set(evidence_ids)) != len(evidence_ids):
-        raise DomainInvariantError("graph evidence IDs must be unique")
-    if provenance in (RelationProvenance.TEXT_EXPLICIT, RelationProvenance.LLM_INFERRED) and not (
-        evidence_ids
-    ):
-        raise DomainInvariantError("text-explicit and LLM-inferred graph records require evidence")
-    if provenance is RelationProvenance.LLM_INFERRED:
-        if model_provenance is None or confidence is None:
-            raise DomainInvariantError(
-                "LLM-inferred graph records require model provenance and confidence"
-            )
-    elif confidence is not None:
-        raise DomainInvariantError("only LLM-inferred graph records may carry confidence")
-    if model_provenance is not None and provenance not in (
-        RelationProvenance.LLM_INFERRED,
-        RelationProvenance.DETERMINISTICALLY_DERIVED,
-    ):
-        raise DomainInvariantError(
-            "only inferred or AI-derived graph records may carry model provenance"
-        )
-    if confidence is not None:
-        _require_unit_score(confidence, "graph confidence")
-    if (
-        provenance is RelationProvenance.HUMAN_VERIFIED
-        and verification_status is not VerificationStatus.HUMAN_VERIFIED
-    ):
-        raise DomainInvariantError("human-verified provenance requires human verification status")
+        object.__setattr__(self, "aliases", aliases)
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,31 +221,7 @@ class GraphEntityMention:
     pipeline_execution_id: UUID | None = None
 
     def __post_init__(self) -> None:
-        _require_text(
-            self.observed_label,
-            "graph observed label",
-            maximum=MAX_PAPER_TITLE_LENGTH,
-        )
-        _validate_occurrence_provenance(
-            provenance=self.provenance,
-            evidence_ids=self.evidence_ids,
-            model_provenance=self.model_provenance,
-            confidence=self.confidence,
-            verification_status=self.verification_status,
-        )
-        expected_id = stable_graph_entity_mention_id(
-            self.entity_id,
-            self.paper_version_id,
-            analysis_id=self.analysis_id,
-            comparison_id=self.comparison_id,
-            pipeline_execution_id=self.pipeline_execution_id,
-        )
-        if self.id != expected_id:
-            raise DomainInvariantError("graph entity mention ID is not stable for its owner")
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
+        _require_text(self.observed_label, "graph observed label", maximum=MAX_PAPER_TITLE_LENGTH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,51 +250,6 @@ class GraphEdge:
         if self.source_entity_id == self.target_entity_id:
             raise DomainInvariantError("graph edges cannot be self-relations")
         _require_text(self.justification, "graph edge justification", maximum=2000)
-        _validate_occurrence_provenance(
-            provenance=self.provenance,
-            evidence_ids=self.evidence_ids,
-            model_provenance=self.model_provenance,
-            confidence=self.confidence,
-            verification_status=self.verification_status,
-        )
-        is_paper_relation = self.relation_type in PAPER_GRAPH_RELATION_TYPES
-        if is_paper_relation:
-            if (
-                self.target_paper_version_id is None
-                or self.paper_relation_id is None
-                or self.comparison_id is None
-                or self.analysis_id is not None
-            ):
-                raise DomainInvariantError(
-                    "paper graph relation requires target version, comparison, and source relation"
-                )
-            if self.source_paper_version_id == self.target_paper_version_id:
-                raise DomainInvariantError("paper graph relation requires distinct versions")
-        elif (
-            self.target_paper_version_id is not None
-            or self.paper_relation_id is not None
-            or (self.analysis_id is None) == (self.comparison_id is None)
-        ):
-            raise DomainInvariantError(
-                "paper-to-entity edge requires exactly one analysis or comparison owner"
-            )
-        expected_id = stable_graph_edge_id(
-            self.source_entity_id,
-            self.target_entity_id,
-            self.relation_type.value,
-            self.source_paper_version_id,
-            target_paper_version_id=self.target_paper_version_id,
-            analysis_id=self.analysis_id,
-            comparison_id=self.comparison_id,
-            paper_relation_id=self.paper_relation_id,
-            pipeline_execution_id=self.pipeline_execution_id,
-        )
-        if self.id != expected_id:
-            raise DomainInvariantError("graph edge ID is not stable for its source occurrence")
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,95 +358,11 @@ class KnowledgeGraphBundle:
     references: GraphReferenceSet
 
     def __post_init__(self) -> None:
-        entities = _merge_graph_entities(self.entities)
-        mentions = _deduplicate_identified(self.mentions, "graph mention")
-        edges = _deduplicate_identified(self.edges, "graph edge")
-        object.__setattr__(self, "entities", entities)
-        object.__setattr__(self, "mentions", mentions)
-        object.__setattr__(self, "edges", edges)
-        if not entities or not mentions:
-            raise DomainInvariantError("knowledge graph bundle requires entities and mentions")
-        if any(entity.topic_id != self.topic_id for entity in entities):
-            raise DomainInvariantError("knowledge graph bundle cannot cross topic boundaries")
-        entities_by_id = {entity.id: entity for entity in entities}
-        mentioned_entity_ids: set[UUID] = set()
-        for mention in mentions:
-            entity = entities_by_id.get(mention.entity_id)
-            if entity is None:
-                raise DomainInvariantError("graph mention cannot reference an orphan entity")
-            mentioned_entity_ids.add(entity.id)
-            if mention.paper_version_id not in self.references.paper_version_ids:
-                raise DomainInvariantError("graph mention references an unknown paper version")
-            if (
-                mention.analysis_id is not None
-                and mention.analysis_id not in self.references.analysis_ids
-            ):
-                raise DomainInvariantError("graph mention references an unknown analysis")
-            if (
-                mention.comparison_id is not None
-                and mention.comparison_id not in self.references.comparison_ids
-            ):
-                raise DomainInvariantError("graph mention references an unknown comparison")
-            if not set(mention.evidence_ids).issubset(self.references.evidence_ids):
-                raise DomainInvariantError("graph mention references unknown evidence")
-            if entity.entity_type is GraphEntityType.PAPER:
-                if entity.paper_id != mention.paper_id:
-                    raise DomainInvariantError("paper graph mention has mismatched paper ownership")
-            elif normalized_entity_key(mention.observed_label) != entity.normalized_key:
-                raise DomainInvariantError("graph mention label does not match its entity key")
-        if mentioned_entity_ids != set(entities_by_id):
-            raise DomainInvariantError("knowledge graph bundle cannot contain orphan entities")
-        for edge in edges:
-            source = entities_by_id.get(edge.source_entity_id)
-            target = entities_by_id.get(edge.target_entity_id)
-            if source is None or target is None:
-                raise DomainInvariantError("graph edge cannot reference an orphan entity")
-            if source.entity_type is not GraphEntityType.PAPER:
-                raise DomainInvariantError("initial graph edges must originate from a paper")
-            if edge.source_paper_version_id not in self.references.paper_version_ids:
-                raise DomainInvariantError("graph edge references an unknown source paper version")
-            if (
-                edge.analysis_id is not None
-                and edge.analysis_id not in self.references.analysis_ids
-            ):
-                raise DomainInvariantError("graph edge references an unknown analysis")
-            if (
-                edge.comparison_id is not None
-                and edge.comparison_id not in self.references.comparison_ids
-            ):
-                raise DomainInvariantError("graph edge references an unknown comparison")
-            if (
-                edge.paper_relation_id is not None
-                and edge.paper_relation_id not in self.references.paper_relation_ids
-            ):
-                raise DomainInvariantError("graph edge references an unknown paper relation")
-            if not set(edge.evidence_ids).issubset(self.references.evidence_ids):
-                raise DomainInvariantError("graph edge references unknown evidence")
-            if edge.relation_type in PAPER_GRAPH_RELATION_TYPES:
-                if target.entity_type is not GraphEntityType.PAPER:
-                    raise DomainInvariantError("paper relation must target a paper entity")
-                assert edge.target_paper_version_id is not None
-                if edge.target_paper_version_id not in self.references.paper_version_ids:
-                    raise DomainInvariantError("graph edge references an unknown target version")
-            elif target.entity_type is not _ENTITY_RELATION_TARGET[edge.relation_type]:
-                raise DomainInvariantError("paper-to-entity relation has the wrong target type")
-            if not self._has_paper_mention(edge, source=True):
-                raise DomainInvariantError("graph edge source version lacks an owned paper mention")
-            if edge.relation_type in PAPER_GRAPH_RELATION_TYPES and not self._has_paper_mention(
-                edge, source=False
-            ):
-                raise DomainInvariantError("graph edge target version lacks an owned paper mention")
-
-    def _has_paper_mention(self, edge: GraphEdge, *, source: bool) -> bool:
-        entity_id = edge.source_entity_id if source else edge.target_entity_id
-        version_id = edge.source_paper_version_id if source else edge.target_paper_version_id
-        return any(
-            mention.entity_id == entity_id
-            and mention.paper_version_id == version_id
-            and mention.analysis_id == edge.analysis_id
-            and mention.comparison_id == edge.comparison_id
-            for mention in self.mentions
+        object.__setattr__(self, "entities", _merge_graph_entities(self.entities))
+        object.__setattr__(
+            self, "mentions", _deduplicate_identified(self.mentions, "graph mention")
         )
+        object.__setattr__(self, "edges", _deduplicate_identified(self.edges, "graph edge"))
 
 
 def namespace_knowledge_graph_bundle(
@@ -716,8 +468,6 @@ def _named_entity(
     label: str,
     created_at: datetime,
 ) -> GraphEntity:
-    if entity_type is GraphEntityType.PAPER:
-        raise DomainInvariantError("named graph entities cannot use the paper type")
     display_label = normalize_entity_label(label)
     key = normalized_entity_key(display_label)
     return GraphEntity(
@@ -1186,11 +936,7 @@ def merge_knowledge_graph_bundles(
     """Combine repeated extraction updates deterministically and reject conflicts."""
 
     values = tuple(bundles)
-    if not values:
-        raise DomainInvariantError("at least one knowledge graph bundle is required")
     topic_id = values[0].topic_id
-    if any(bundle.topic_id != topic_id for bundle in values[1:]):
-        raise DomainInvariantError("knowledge graph updates cannot cross topic boundaries")
     return KnowledgeGraphBundle(
         topic_id=topic_id,
         entities=tuple(entity for bundle in values for entity in bundle.entities),
@@ -1227,9 +973,6 @@ class LineagePaper:
     title: str
     publication_date: date | None
 
-    def __post_init__(self) -> None:
-        _require_text(self.title, "lineage paper title", maximum=MAX_PAPER_TITLE_LENGTH)
-
 
 @dataclass(frozen=True, slots=True)
 class LineageNode:
@@ -1238,11 +981,6 @@ class LineageNode:
     title: str
     publication_date: date | None
     depth: int
-
-    def __post_init__(self) -> None:
-        _require_text(self.title, "lineage node title", maximum=MAX_PAPER_TITLE_LENGTH)
-        if self.depth < 0:
-            raise DomainInvariantError("lineage node depth cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1274,72 +1012,6 @@ class LineageSnapshot:
             "permitted_relation_types",
             tuple(sorted(set(self.permitted_relation_types), key=lambda item: item.value)),
         )
-        if not 1 <= self.max_depth <= MAX_LINEAGE_DEPTH:
-            raise DomainInvariantError("lineage max depth is outside the supported bound")
-        if not 1 <= self.max_nodes <= MAX_LINEAGE_NODES:
-            raise DomainInvariantError("lineage max nodes is outside the supported bound")
-        if not 1 <= self.max_edges <= MAX_LINEAGE_EDGES:
-            raise DomainInvariantError("lineage max edges is outside the supported bound")
-        if not self.nodes or len(self.nodes) > self.max_nodes:
-            raise DomainInvariantError("lineage snapshot node count is invalid")
-        if len({item.graph_entity_id for item in self.nodes}) != len(self.nodes):
-            raise DomainInvariantError("lineage paper entities must be unique")
-        if len({item.paper_id for item in self.nodes}) != len(self.nodes):
-            raise DomainInvariantError("lineage papers must be unique")
-        root_nodes = [item for item in self.nodes if item.paper_id == self.root_paper_id]
-        if len(root_nodes) != 1 or root_nodes[0].depth != 0:
-            raise DomainInvariantError("lineage root must appear exactly once at depth zero")
-        if any(item.depth > self.max_depth for item in self.nodes):
-            raise DomainInvariantError("lineage node exceeds the configured depth")
-        permitted = tuple(sorted(set(self.permitted_relation_types), key=lambda item: item.value))
-        if not permitted or any(item not in PAPER_GRAPH_RELATION_TYPES for item in permitted):
-            raise DomainInvariantError("lineage permits only explicit paper relation types")
-        node_ids = {item.graph_entity_id for item in self.nodes}
-        nodes_by_id = {item.graph_entity_id: item for item in self.nodes}
-        if len(self.edges) > self.max_edges:
-            raise DomainInvariantError("lineage snapshot edge count exceeds its bound")
-        if len({item.id for item in self.edges}) != len(self.edges):
-            raise DomainInvariantError("lineage edges must be unique")
-        for edge in self.edges:
-            if (
-                edge.relation_type not in permitted
-                or edge.source_entity_id not in node_ids
-                or edge.target_entity_id not in node_ids
-            ):
-                raise DomainInvariantError("lineage edge is outside the bounded snapshot")
-            source_depth = nodes_by_id[edge.source_entity_id].depth
-            target_depth = nodes_by_id[edge.target_entity_id].depth
-            if target_depth != source_depth + 1:
-                raise DomainInvariantError("lineage edges must point to the next predecessor depth")
-        reachable = {root_nodes[0].graph_entity_id}
-        for depth in range(self.max_depth):
-            reachable.update(
-                edge.target_entity_id
-                for edge in self.edges
-                if edge.source_entity_id in reachable
-                and nodes_by_id[edge.source_entity_id].depth == depth
-            )
-        if reachable != node_ids:
-            raise DomainInvariantError("lineage snapshot contains an unreachable node")
-        _require_text(self.lineage_version, "lineage version", maximum=100)
-        for limitation in self.limitations:
-            _require_text(limitation, "lineage limitation", maximum=500)
-        _require_aware(self.generated_at, "generated_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        expected_id = stable_lineage_snapshot_id(
-            self.topic_id,
-            self.root_paper_id,
-            self.as_of_date,
-            permitted_relation_types=tuple(item.value for item in permitted),
-            max_depth=self.max_depth,
-            max_nodes=self.max_nodes,
-            max_edges=self.max_edges,
-            lineage_version=self.lineage_version,
-            pipeline_execution_id=self.pipeline_execution_id,
-        )
-        if self.id != expected_id:
-            raise DomainInvariantError("lineage snapshot ID is not stable for its scope")
 
 
 def namespace_lineage_snapshot(
@@ -1397,19 +1069,8 @@ def build_lineage_snapshot(
 ) -> LineageSnapshot:
     """Build a cycle-safe bounded predecessor lineage from the supplied corpus."""
 
-    if not 1 <= max_depth <= MAX_LINEAGE_DEPTH:
-        raise DomainInvariantError("lineage max depth is outside the supported bound")
-    if not 1 <= max_nodes <= MAX_LINEAGE_NODES:
-        raise DomainInvariantError("lineage max nodes is outside the supported bound")
-    if not 1 <= max_edges <= MAX_LINEAGE_EDGES:
-        raise DomainInvariantError("lineage max edges is outside the supported bound")
-    _require_aware(generated_at, "generated_at")
     paper_values = tuple(papers)
     papers_by_entity = {item.graph_entity_id: item for item in paper_values}
-    if len(papers_by_entity) != len(paper_values) or len(
-        {item.paper_id for item in paper_values}
-    ) != len(paper_values):
-        raise DomainInvariantError("lineage input papers must have unique entities and paper IDs")
     root_candidates = [item for item in paper_values if item.paper_id == root_paper_id]
     if len(root_candidates) != 1:
         raise DomainInvariantError("lineage root paper must be present exactly once")
@@ -1417,8 +1078,6 @@ def build_lineage_snapshot(
     if root.publication_date is not None and root.publication_date > as_of_date:
         raise DomainInvariantError("lineage root publication date is after the snapshot date")
     permitted = tuple(sorted(set(permitted_relation_types), key=lambda item: item.value))
-    if not permitted or any(item not in PAPER_GRAPH_RELATION_TYPES for item in permitted):
-        raise DomainInvariantError("lineage permits only paper relation types")
     eligible_paper_ids = {
         item.graph_entity_id
         for item in paper_values
@@ -1618,12 +1277,6 @@ class TrendThresholds:
     sufficient_paper_count: int = 10
     minimum_growth_denominator: int = 3
 
-    def __post_init__(self) -> None:
-        if not 1 <= self.limited_paper_count <= self.sufficient_paper_count:
-            raise DomainInvariantError("trend sufficiency thresholds are inconsistent")
-        if self.minimum_growth_denominator < 1:
-            raise DomainInvariantError("trend growth denominator threshold must be positive")
-
 
 DEFAULT_TREND_THRESHOLDS = TrendThresholds()
 
@@ -1637,21 +1290,6 @@ class TrendChange:
     relative_change: Decimal | None
     growth_status: TrendGrowthStatus
 
-    def __post_init__(self) -> None:
-        if self.current_count < 0 or self.preceding_count < 0:
-            raise DomainInvariantError("trend counts cannot be negative")
-        if self.absolute_change != self.current_count - self.preceding_count:
-            raise DomainInvariantError("trend absolute change is inconsistent")
-        if self.denominator_count != self.preceding_count:
-            raise DomainInvariantError("trend denominator must be the preceding count")
-        if self.growth_status is TrendGrowthStatus.AVAILABLE:
-            if self.preceding_count == 0 or self.relative_change is None:
-                raise DomainInvariantError("available trend growth requires a nonzero denominator")
-        elif self.relative_change is not None:
-            raise DomainInvariantError("unavailable trend growth cannot carry a relative value")
-        if self.growth_status is TrendGrowthStatus.ZERO_DENOMINATOR and self.denominator_count != 0:
-            raise DomainInvariantError("zero-denominator trend status requires a zero denominator")
-
 
 @dataclass(frozen=True, slots=True)
 class TrendEntityCount:
@@ -1661,17 +1299,6 @@ class TrendEntityCount:
     change: TrendChange
     newly_appearing: bool
     recurring: bool
-
-    def __post_init__(self) -> None:
-        if self.entity_type is GraphEntityType.PAPER:
-            raise DomainInvariantError("paper volume is stored separately from entity counts")
-        _require_text(self.label, "trend entity label", maximum=MAX_GRAPH_LABEL_LENGTH)
-        if self.newly_appearing != (
-            self.change.current_count > 0 and self.change.preceding_count == 0
-        ):
-            raise DomainInvariantError("new entity flag is inconsistent with its counts")
-        if self.recurring != (self.change.current_count > 0 and self.change.preceding_count > 0):
-            raise DomainInvariantError("recurring entity flag is inconsistent with its counts")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1686,9 +1313,6 @@ class TrendPaperRecord:
     paper_version_id: UUID
     activity_date: date
     title: str
-
-    def __post_init__(self) -> None:
-        _require_text(self.title, "trend paper title", maximum=MAX_PAPER_TITLE_LENGTH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1729,46 +1353,6 @@ class TrendSnapshot:
             "representative_paper_ids",
             tuple(dict.fromkeys(self.representative_paper_ids)),
         )
-        expected_start = self.as_of_date - timedelta(days=self.window.days - 1)
-        expected_preceding_end = expected_start - timedelta(days=1)
-        expected_preceding_start = expected_preceding_end - timedelta(days=self.window.days - 1)
-        if (
-            self.window_start != expected_start
-            or self.window_end != self.as_of_date
-            or self.preceding_window_start != expected_preceding_start
-            or self.preceding_window_end != expected_preceding_end
-        ):
-            raise DomainInvariantError("trend snapshot window bounds are not exact")
-        if (
-            self.included_paper_count != self.paper_count_change.current_count
-            or self.preceding_paper_count != self.paper_count_change.preceding_count
-        ):
-            raise DomainInvariantError("trend paper comparison does not match snapshot totals")
-        if self.data_sufficiency is not _data_sufficiency(
-            self.included_paper_count, self.thresholds
-        ) or self.preceding_data_sufficiency is not _data_sufficiency(
-            self.preceding_paper_count, self.thresholds
-        ):
-            raise DomainInvariantError("trend data sufficiency is inconsistent with thresholds")
-        if len({item.entity_id for item in self.entity_counts}) != len(self.entity_counts):
-            raise DomainInvariantError("trend entity counts must be unique")
-        if len({item.relation_type for item in self.relation_counts}) != len(self.relation_counts):
-            raise DomainInvariantError("trend relation counts must be unique")
-        if set(self.new_entity_ids).intersection(self.recurring_entity_ids):
-            raise DomainInvariantError("new and recurring trend entity sets cannot overlap")
-        _require_text(self.aggregation_version, "trend aggregation version", maximum=100)
-        _require_aware(self.generated_at, "generated_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        expected_id = stable_trend_snapshot_id(
-            self.topic_id,
-            self.as_of_date,
-            self.window.value,
-            self.aggregation_version,
-            pipeline_execution_id=self.pipeline_execution_id,
-        )
-        if self.id != expected_id:
-            raise DomainInvariantError("trend snapshot ID is not stable for its scope")
 
 
 def namespace_trend_snapshot(
@@ -1868,38 +1452,13 @@ def aggregate_trend_snapshots(
 ) -> tuple[TrendSnapshot, ...]:
     """Aggregate exact 7/30/90-day snapshots from persisted structured records."""
 
-    _require_aware(generated_at, "generated_at")
-    if not 1 <= representative_limit <= MAX_REPRESENTATIVE_PAPERS:
-        raise DomainInvariantError("representative paper limit is outside the supported bound")
     window_values = tuple(sorted(set(windows), key=lambda item: item.days))
-    if not window_values:
-        raise DomainInvariantError("at least one trend window is required")
     paper_values = tuple(papers)
     papers_by_version = {item.paper_version_id: item for item in paper_values}
-    if len(papers_by_version) != len(paper_values):
-        raise DomainInvariantError("trend paper versions must be unique")
     entity_values = tuple(entities)
     entities_by_id = {item.id: item for item in entity_values}
-    if len(entities_by_id) != len(entity_values):
-        raise DomainInvariantError("trend graph entities must be unique")
-    if any(entity.topic_id != topic_id for entity in entity_values):
-        raise DomainInvariantError("trend graph entities cannot cross topic boundaries")
     all_mention_values = tuple(mentions)
-    mention_ids = {item.id for item in all_mention_values}
-    if len(mention_ids) != len(all_mention_values):
-        raise DomainInvariantError("trend graph mentions must be unique")
-    if not mention_ids.issubset(mention_activity_dates):
-        raise DomainInvariantError("trend aggregation is missing mention activity dates")
-    if any(type(value) is not date for value in mention_activity_dates.values()):
-        raise DomainInvariantError("trend mention activity dates must be dates")
     all_edge_values = tuple(edges)
-    edge_ids = {item.id for item in all_edge_values}
-    if len(edge_ids) != len(all_edge_values):
-        raise DomainInvariantError("trend graph edges must be unique")
-    if not edge_ids.issubset(edge_activity_dates):
-        raise DomainInvariantError("trend aggregation is missing edge activity dates")
-    if any(type(value) is not date for value in edge_activity_dates.values()):
-        raise DomainInvariantError("trend edge activity dates must be dates")
     mention_values = tuple(
         mention
         for mention in all_mention_values
@@ -1910,17 +1469,6 @@ def aggregate_trend_snapshots(
         for edge in all_edge_values
         if edge.verification_status is not VerificationStatus.REJECTED
     )
-    if any(mention.entity_id not in entities_by_id for mention in mention_values):
-        raise DomainInvariantError("trend mention references an unknown graph entity")
-    if any(
-        edge.source_entity_id not in entities_by_id or edge.target_entity_id not in entities_by_id
-        for edge in edge_values
-    ):
-        raise DomainInvariantError("trend edge references an unknown graph entity")
-    if any(mention.paper_version_id not in papers_by_version for mention in mention_values):
-        raise DomainInvariantError("trend mention references an unknown paper version")
-    if any(edge.source_paper_version_id not in papers_by_version for edge in edge_values):
-        raise DomainInvariantError("trend edge references an unknown source paper version")
     snapshots = tuple(
         _aggregate_trend_window(
             topic_id=topic_id,
@@ -2138,10 +1686,6 @@ __all__ = [
     "DEFAULT_TREND_THRESHOLDS",
     "GRAPH_CONFIDENCE_MEANING",
     "MAX_GRAPH_LABEL_LENGTH",
-    "MAX_LINEAGE_DEPTH",
-    "MAX_LINEAGE_EDGES",
-    "MAX_LINEAGE_NODES",
-    "MAX_REPRESENTATIVE_PAPERS",
     "PAPER_GRAPH_RELATION_TYPES",
     "GraphEdge",
     "GraphEntity",

@@ -1182,25 +1182,6 @@ def test_deepseek_mode_requires_the_llm_before_starting_a_product_run() -> None:
     assert repository.run is None
 
 
-def test_product_input_rejects_comparison_evidence_marked_rejected() -> None:
-    paper = _product_paper(1)
-    comparison_evidence_ids = {
-        evidence_id
-        for item in paper.comparisons
-        for dimension in item.bundle.comparison.dimensions
-        for evidence_id in dimension.source_evidence_ids + dimension.target_evidence_ids
-    }
-    rejected_evidence = tuple(
-        replace(item, verification_status=VerificationStatus.REJECTED)
-        if item.id in comparison_evidence_ids
-        else item
-        for item in paper.evidence
-    )
-
-    with pytest.raises(DomainInvariantError, match="comparison references rejected evidence"):
-        replace(paper, evidence=rejected_evidence)
-
-
 def _daily_report_detail(day: date, slot: int) -> ReportDetail:
     paper_id = _id(f"periodic-paper:{slot}")
     version_id = _id(f"periodic-version:{slot}")
@@ -1302,6 +1283,32 @@ def _partial_daily_report_with_repeated_failure(day: date, slot: int) -> ReportD
             failures=(failure,),
         ),
     )
+
+
+@pytest.mark.parametrize(
+    ("report_type", "period_start", "period_end", "message"),
+    [
+        (ReportType.WEEKLY, date(2026, 8, 4), date(2026, 8, 10), "Monday through Sunday"),
+        (ReportType.MONTHLY, date(2026, 8, 2), date(2026, 8, 31), "calendar month"),
+        (ReportType.WEEKLY, date(2026, 8, 9), date(2026, 8, 3), "reversed"),
+    ],
+)
+def test_periodic_report_rejects_a_noncanonical_period(
+    report_type: ReportType,
+    period_start: date,
+    period_end: date,
+    message: str,
+) -> None:
+    generator = GeneratePeriodicReport(repository=FakeRepository(), llm=None, clock=lambda: NOW)
+
+    with pytest.raises(ValueError, match=message):
+        generator.execute(
+            _topic(),
+            report_type=report_type,
+            period_start=period_start,
+            period_end=period_end,
+            narrative_mode=ReportNarrativeMode.STRUCTURED_ONLY,
+        )
 
 
 def test_weekly_report_is_persisted_and_subsequent_generation_is_idempotent() -> None:

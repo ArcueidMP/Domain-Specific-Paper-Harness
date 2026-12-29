@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 
-from paper_harness.domain.errors import DomainInvariantError
 from paper_harness.domain.historical import CandidateScoreComponents
 
 SEMANTIC_SCHOLAR_WEIGHT = 0.25
@@ -29,23 +27,6 @@ class RankingSignals:
     source_entity_count: int = 0
     citation_related: bool = False
     recommendation_related: bool = False
-
-    def __post_init__(self) -> None:
-        if self.semantic_scholar_rank is not None:
-            if not 1 <= self.semantic_scholar_rank <= self.semantic_scholar_result_count:
-                raise DomainInvariantError("Semantic Scholar rank must fit its result count")
-        elif self.semantic_scholar_result_count != 0:
-            raise DomainInvariantError("Semantic Scholar result count requires a rank")
-        if not math.isfinite(self.lexical_score) or not 0 <= self.lexical_score <= 1:
-            raise DomainInvariantError("lexical score must be between zero and one")
-        if self.cosine_similarity is not None and (
-            not math.isfinite(self.cosine_similarity) or not -1 <= self.cosine_similarity <= 1
-        ):
-            raise DomainInvariantError("cosine similarity must be between minus one and one")
-        if min(self.shared_entity_count, self.source_entity_count) < 0:
-            raise DomainInvariantError("entity counts cannot be negative")
-        if self.shared_entity_count > self.source_entity_count:
-            raise DomainInvariantError("shared entity count cannot exceed source entities")
 
 
 def combine_ranking_signals(signals: RankingSignals) -> CandidateScoreComponents:

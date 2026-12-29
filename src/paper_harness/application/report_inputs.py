@@ -41,7 +41,6 @@ from paper_harness.domain.reports import (
     ReportNarrativeRequest,
     ReportPaperHighlight,
     ReportType,
-    aggregate_report_eligible,
     product_item_ready_for_publication,
 )
 
@@ -253,8 +252,6 @@ def build_daily_report_plan(
             for evidence_id in group
         )
     )[:MAX_REPORT_EVIDENCE]
-    if any(evidence_id not in evidence_by_id for evidence_id in referenced_evidence_ids):
-        raise DomainInvariantError("daily report references unavailable evidence")
     graph_changes = ReportGraphChanges(
         entity_count=len({value for item in graph_results for value in item.entity_ids}),
         edge_count=len({value for item in graph_results for value in item.edge_ids}),
@@ -350,12 +347,6 @@ def build_periodic_report_plan(
     report_id: UUID,
 ) -> PeriodicReportAssemblyPlan:
     daily_reports = tuple(sorted(source.daily_reports, key=lambda item: item.report.logical_date))
-    if not aggregate_report_eligible(
-        source.report_type,
-        distinct_daily_dates=len(daily_reports),
-        included_paper_count=len(source.included_paper_ids),
-    ):
-        raise DomainInvariantError("periodic report data is insufficient for synthesis")
     failures_by_version: dict[UUID, list[tuple[date, ReportFailure]]] = {}
     for detail in daily_reports:
         for failure in detail.report.failures:
@@ -478,8 +469,6 @@ def build_periodic_report_plan(
             for evidence_id in group
         )
     )[:MAX_REPORT_EVIDENCE]
-    if any(value not in evidence_by_id for value in referenced_evidence_ids):
-        raise DomainInvariantError("periodic report references unavailable evidence")
     counts = ReportCounts(
         retrieved=sum(item.report.counts.retrieved for item in daily_reports),
         selected=sum(item.report.counts.selected for item in daily_reports),

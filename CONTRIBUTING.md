@@ -15,7 +15,6 @@ Use the repository's pinned toolchain:
 
 - CPython 3.13.13, resolved through uv 0.12.3 in CI
 - Node.js 24 (24.15.0 in CI) and pnpm 11.0.9 through Corepack
-- Terraform 1.15.8 for infrastructure checks
 - Docker with Compose v2 for local PostgreSQL and image checks
 
 Do not substitute another Python minor release. Install the locked dependencies
@@ -45,7 +44,7 @@ Linux equivalents.
   revisions, and availability-first `PARTIAL` and `NO_UPDATE` behavior.
 - Do not add implicit provider, parser, model, storage, or analysis fallbacks.
 - Never commit credentials, local environment files, production data, PDFs,
-  model weights, Terraform state, or database exports.
+  model weights, or database exports.
 - Update tests and current-state documentation when a change affects behavior.
 
 ## Checks and pull requests
@@ -61,8 +60,6 @@ uv run --frozen --python 3.13.13 pytest tests/unit/test_config_and_query.py
 corepack pnpm lint
 corepack pnpm typecheck
 corepack pnpm test
-terraform -chdir=infra/terraform fmt -check -recursive
-terraform -chdir=infra/terraform validate
 ```
 
 Use `scripts/verify.ps1` once when a coherent change is ready for final review;
@@ -71,7 +68,7 @@ tests remain explicitly opt-in and must not be required for ordinary pull
 requests.
 
 Open a focused pull request that explains the behavior change, its verification,
-and any deployment or data implications. The project does not require a
+and any data implications. The project does not require a
 Contributor License Agreement, Developer Certificate of Origin sign-off, or an
 additional approval workflow beyond the repository's normal pull-request and CI
 rules.

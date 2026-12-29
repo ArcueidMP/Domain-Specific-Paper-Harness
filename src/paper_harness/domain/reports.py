@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -45,11 +45,6 @@ class EnrichmentStage(StrEnum):
     LINEAGE_GENERATION = "LINEAGE_GENERATION"
 
 
-def _require_aware(value: datetime, name: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise DomainInvariantError(f"{name} must be timezone-aware")
-
-
 def _require_text(value: str, name: str, *, maximum: int) -> None:
     if not value.strip():
         raise DomainInvariantError(f"{name} must not be empty")
@@ -70,13 +65,6 @@ class ReportFailure:
     schema_version: int
     created_at: datetime
 
-    def __post_init__(self) -> None:
-        _require_text(self.error_code, "report failure code", maximum=80)
-        _require_text(self.error_detail, "report failure detail", maximum=1000)
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        _require_aware(self.created_at, "created_at")
-
 
 @dataclass(frozen=True, slots=True)
 class ReportEnrichmentFailure:
@@ -92,17 +80,6 @@ class ReportEnrichmentFailure:
     error_detail: str
     schema_version: int
     created_at: datetime
-
-    def __post_init__(self) -> None:
-        if (self.paper_id is None) != (self.paper_version_id is None):
-            raise DomainInvariantError("enrichment failure paper identity must be complete")
-        if (self.failed_stage is EnrichmentStage.TREND_AGGREGATION) != (self.paper_id is None):
-            raise DomainInvariantError("enrichment failure scope does not match its stage")
-        _require_text(self.error_code, "enrichment failure code", maximum=80)
-        _require_text(self.error_detail, "enrichment failure detail", maximum=1000)
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        _require_aware(self.created_at, "created_at")
 
 
 def product_item_ready_for_publication(
@@ -136,18 +113,6 @@ class ReportCounts:
     completed: int
     failed: int
 
-    def __post_init__(self) -> None:
-        if min(self.retrieved, self.selected, self.processed, self.completed, self.failed) < 0:
-            raise DomainInvariantError("report counts cannot be negative")
-        if self.selected > self.retrieved:
-            raise DomainInvariantError("report selected count cannot exceed retrieved count")
-        if self.completed > self.processed or self.processed > self.selected:
-            raise DomainInvariantError("report processing counts are inconsistent")
-        if self.failed > self.selected:
-            raise DomainInvariantError("report failed count cannot exceed selected count")
-        if self.completed + self.failed != self.processed:
-            raise DomainInvariantError("processed count must equal completed plus failed")
-
 
 @dataclass(frozen=True, slots=True)
 class ReportPaperHighlight:
@@ -160,8 +125,6 @@ class ReportPaperHighlight:
     def __post_init__(self) -> None:
         _require_text(self.title, "highlighted paper title", maximum=4000)
         _require_text(self.reason, "highlighted paper reason", maximum=2000)
-        if len(set(self.evidence_ids)) != len(self.evidence_ids):
-            raise DomainInvariantError("highlighted paper evidence IDs must be unique")
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,12 +133,6 @@ class ReportEntityHighlight:
     entity_type: str
     label: str
     distinct_paper_count: int
-
-    def __post_init__(self) -> None:
-        _require_text(self.entity_type, "report entity type", maximum=40)
-        _require_text(self.label, "report entity label", maximum=2000)
-        if self.distinct_paper_count < 1:
-            raise DomainInvariantError("report entity distinct-paper count must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,13 +148,6 @@ class ReportComparisonHighlight:
 
     def __post_init__(self) -> None:
         _require_text(self.summary, "comparison highlight", maximum=8000)
-        _require_text(self.comparability_status, "comparability status", maximum=40)
-        if self.source_paper_id == self.target_paper_id:
-            raise DomainInvariantError("comparison highlight requires distinct papers")
-        if self.source_paper_version_id == self.target_paper_version_id:
-            raise DomainInvariantError("comparison highlight requires distinct paper versions")
-        if len(set(self.evidence_ids)) != len(self.evidence_ids):
-            raise DomainInvariantError("comparison highlight evidence IDs must be unique")
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,11 +171,6 @@ class ReportEvidenceReference:
     evidence_type: str
     verification_status: VerificationStatus
 
-    def __post_init__(self) -> None:
-        _require_text(self.section, "report evidence section", maximum=500)
-        _require_text(self.excerpt, "report evidence excerpt", maximum=600)
-        _require_text(self.evidence_type, "report evidence type", maximum=32)
-
 
 @dataclass(frozen=True, slots=True)
 class ReportGraphChanges:
@@ -233,20 +178,6 @@ class ReportGraphChanges:
     edge_count: int
     new_entity_count: int
     inferred_edge_count: int
-
-    def __post_init__(self) -> None:
-        if (
-            min(
-                self.entity_count,
-                self.edge_count,
-                self.new_entity_count,
-                self.inferred_edge_count,
-            )
-            < 0
-        ):
-            raise DomainInvariantError("graph change counts cannot be negative")
-        if self.new_entity_count > self.entity_count or self.inferred_edge_count > self.edge_count:
-            raise DomainInvariantError("graph change subtotals exceed their totals")
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,81 +200,12 @@ class ReportNarrativeRequest:
     enrichment_failures: tuple[ReportEnrichmentFailure, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.report_type is ReportType.ANALYSIS:
-            raise DomainInvariantError("analysis reports do not use M4 narrative synthesis")
-        if self.period_start > self.period_end:
-            raise DomainInvariantError("report narrative period is reversed")
-        if self.status not in (RunStatus.COMPLETE, RunStatus.PARTIAL):
-            raise DomainInvariantError("only publishable states may request report narrative")
-        if self.status is RunStatus.COMPLETE and self.failures:
-            raise DomainInvariantError("complete narrative input cannot contain failures")
-        if self.status is RunStatus.PARTIAL and not self.failures:
-            raise DomainInvariantError("partial narrative input requires visible failures")
-        if self.counts.completed < 1 and not (
-            _is_no_update_report(self.report_type, self.status, self.counts)
-            or _is_metadata_only_partial_report(
-                self.report_type,
-                self.status,
-                self.counts,
-                highlighted_paper_count=len(self.highlighted_papers),
-            )
-        ):
-            raise DomainInvariantError("publishable report input requires a completed paper")
         for value in self.trend_summaries:
             _require_text(value, "trend summary", maximum=4000)
         for value in self.limitations:
             _require_text(value, "report limitation", maximum=2000)
         for value in self.missing_sections:
             _require_text(value, "missing report section", maximum=200)
-        available_evidence_ids = tuple(item.id for item in self.evidence)
-        if len(set(available_evidence_ids)) != len(available_evidence_ids):
-            raise DomainInvariantError("available report evidence IDs must be unique")
-        evidence_by_id = {item.id: item for item in self.evidence}
-        available = set(evidence_by_id)
-        referenced = {
-            evidence_id
-            for highlight in self.highlighted_papers
-            for evidence_id in highlight.evidence_ids
-        } | {
-            evidence_id
-            for highlight in self.notable_comparisons
-            for evidence_id in highlight.evidence_ids
-        }
-        if not referenced.issubset(available):
-            raise DomainInvariantError("report input cannot reference unavailable evidence")
-        if any(
-            evidence_by_id[evidence_id].verification_status is VerificationStatus.REJECTED
-            for evidence_id in referenced
-        ):
-            raise DomainInvariantError("report input cannot cite rejected evidence")
-        for highlight in self.highlighted_papers:
-            if any(
-                (
-                    evidence_by_id[evidence_id].paper_id,
-                    evidence_by_id[evidence_id].paper_version_id,
-                )
-                != (highlight.paper_id, highlight.paper_version_id)
-                for evidence_id in highlight.evidence_ids
-            ):
-                raise DomainInvariantError(
-                    "paper highlight evidence must belong to the highlighted paper version"
-                )
-        for highlight in self.notable_comparisons:
-            allowed_owners = {
-                (highlight.source_paper_id, highlight.source_paper_version_id),
-                (highlight.target_paper_id, highlight.target_paper_version_id),
-            }
-            if any(
-                (
-                    evidence_by_id[evidence_id].paper_id,
-                    evidence_by_id[evidence_id].paper_version_id,
-                )
-                not in allowed_owners
-                for evidence_id in highlight.evidence_ids
-            ):
-                raise DomainInvariantError(
-                    "comparison highlight evidence must belong to a compared paper version"
-                )
 
 
 def report_section_evidence_allowlist(
@@ -400,7 +262,6 @@ class GeneratedReportNarrative:
             (self.summary, "report summary", 8000),
         ):
             _require_text(value, name, maximum=maximum)
-        _require_aware(self.generated_at, "generated_at")
         kinds = tuple(section.kind for section in self.sections)
         if len(set(kinds)) != len(kinds) or kinds != tuple(
             sorted(kinds, key=tuple(ReportSectionKind).index)
@@ -422,11 +283,6 @@ class ReportSection:
 
     def __post_init__(self) -> None:
         _require_text(self.narrative, "report section", maximum=8000)
-        if len(set(self.evidence_ids)) != len(self.evidence_ids):
-            raise DomainInvariantError("report section evidence IDs must be unique")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        _require_aware(self.created_at, "created_at")
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,156 +323,8 @@ class Report:
     enrichment_failures: tuple[ReportEnrichmentFailure, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.status not in (RunStatus.COMPLETE, RunStatus.PARTIAL):
-            raise DomainInvariantError("only complete or partial runs may publish reports")
         _require_text(self.title, "report title", maximum=4000)
         _require_text(self.summary, "report summary", maximum=8000)
-        _require_text(self.source, "report source", maximum=100)
-        if self.status is RunStatus.COMPLETE and self.failures:
-            raise DomainInvariantError("complete report cannot list failures")
-        if self.status is RunStatus.PARTIAL and not self.failures:
-            raise DomainInvariantError("partial report must list item failures")
-        if any(failure.report_id != self.id for failure in self.failures):
-            raise DomainInvariantError("report failure ownership is invalid")
-        if any(failure.report_id != self.id for failure in self.enrichment_failures):
-            raise DomainInvariantError("report enrichment failure ownership is invalid")
-        enrichment_keys = tuple(
-            (failure.failed_stage, failure.paper_version_id) for failure in self.enrichment_failures
-        )
-        if len(set(enrichment_keys)) != len(enrichment_keys):
-            raise DomainInvariantError("report enrichment failures must have unique stage scopes")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
-        period_start = self.logical_date if self.period_start is None else self.period_start
-        period_end = self.logical_date if self.period_end is None else self.period_end
-        if period_start > period_end:
-            raise DomainInvariantError("report period is reversed")
-        if self.report_type in (ReportType.ANALYSIS, ReportType.DAILY) and self.run_id is None:
-            raise DomainInvariantError("analysis and daily reports require a DailyRun")
-        if self.report_type in (ReportType.WEEKLY, ReportType.MONTHLY) and self.run_id is not None:
-            raise DomainInvariantError("aggregate reports are not owned by one DailyRun")
-        if self.report_type in (ReportType.ANALYSIS, ReportType.DAILY):
-            if period_start != self.logical_date or period_end != self.logical_date:
-                raise DomainInvariantError(
-                    "analysis and daily reports must cover exactly their logical date"
-                )
-        elif self.report_type is ReportType.WEEKLY:
-            if (
-                period_start.weekday() != 0
-                or period_end != period_start + timedelta(days=6)
-                or self.logical_date != period_end
-            ):
-                raise DomainInvariantError(
-                    "weekly reports must cover Monday through Sunday and end on their logical date"
-                )
-        else:
-            next_month = (
-                date(period_start.year + 1, 1, 1)
-                if period_start.month == 12
-                else date(period_start.year, period_start.month + 1, 1)
-            )
-            if (
-                period_start.day != 1
-                or period_end != next_month - timedelta(days=1)
-                or self.logical_date != period_end
-            ):
-                raise DomainInvariantError(
-                    "monthly reports must cover a calendar month and end on their logical date"
-                )
-        if self.report_type is ReportType.ANALYSIS:
-            if self.sections:
-                raise DomainInvariantError("legacy analysis reports cannot carry M4 sections")
-        else:
-            if self.counts.completed < 1 and not (
-                _is_no_update_report(self.report_type, self.status, self.counts)
-                or _is_metadata_only_partial_report(
-                    self.report_type,
-                    self.status,
-                    self.counts,
-                    highlighted_paper_count=len(self.highlighted_papers),
-                )
-            ):
-                raise DomainInvariantError("product report requires a completed paper")
-            section_kinds = tuple(section.kind for section in self.sections)
-            if len(set(section_kinds)) != len(section_kinds) or section_kinds != tuple(
-                sorted(section_kinds, key=tuple(ReportSectionKind).index)
-            ):
-                raise DomainInvariantError(
-                    "product report sections must be unique and canonically ordered"
-                )
-            if any(section.report_id != self.id for section in self.sections):
-                raise DomainInvariantError("report section ownership is invalid")
-        reference_groups = (
-            self.trend_snapshot_ids,
-            self.evidence_ids,
-            tuple(item.paper_version_id for item in self.highlighted_papers),
-            tuple(item.graph_entity_id for item in self.major_entities),
-            tuple(item.comparison_id for item in self.notable_comparisons),
-            tuple(item.lineage_snapshot_id for item in self.lineage_highlights),
-        )
-        if any(len(set(values)) != len(values) for values in reference_groups):
-            raise DomainInvariantError("report references must be unique within each role")
-        available_evidence_ids = set(self.evidence_ids)
-        if any(
-            not set(section.evidence_ids).issubset(available_evidence_ids)
-            for section in self.sections
-        ):
-            raise DomainInvariantError("report section references unavailable evidence")
-        section_allowlist = report_section_evidence_allowlist(
-            highlighted_papers=self.highlighted_papers,
-            notable_comparisons=self.notable_comparisons,
-        )
-        if any(
-            not set(section.evidence_ids).issubset(section_allowlist[section.kind])
-            for section in self.sections
-        ):
-            raise DomainInvariantError("report section cites evidence outside its semantic role")
-        for value in self.limitations:
-            _require_text(value, "report limitation", maximum=2000)
-        for value in self.missing_sections:
-            _require_text(value, "missing report section", maximum=200)
-        model_values = (
-            self.provider,
-            self.configured_model,
-            self.model_version,
-            self.prompt_version,
-            self.usage,
-        )
-        if self.narrative_mode is ReportNarrativeMode.DEEPSEEK:
-            if any(value is None for value in model_values):
-                raise DomainInvariantError("DeepSeek report requires complete model provenance")
-        elif any(value is not None for value in model_values):
-            raise DomainInvariantError("structured-only report cannot carry model provenance")
-
-
-def _is_no_update_report(
-    report_type: ReportType,
-    status: RunStatus,
-    counts: ReportCounts,
-) -> bool:
-    return (
-        report_type is ReportType.DAILY
-        and status is RunStatus.COMPLETE
-        and counts == ReportCounts(0, 0, 0, 0, 0)
-    )
-
-
-def _is_metadata_only_partial_report(
-    report_type: ReportType,
-    status: RunStatus,
-    counts: ReportCounts,
-    *,
-    highlighted_paper_count: int,
-) -> bool:
-    return (
-        report_type is ReportType.DAILY
-        and status is RunStatus.PARTIAL
-        and counts.selected > 0
-        and counts.processed == counts.failed == counts.selected
-        and highlighted_paper_count == counts.selected
-    )
 
 
 def aggregate_report_eligible(
@@ -632,8 +340,6 @@ def aggregate_report_eligible(
     thresholds intentionally prevent confident narrative from tiny samples.
     """
 
-    if distinct_daily_dates < 0 or included_paper_count < 0:
-        raise DomainInvariantError("report eligibility counts cannot be negative")
     if report_type is ReportType.WEEKLY:
         return distinct_daily_dates >= 7 and included_paper_count >= 3
     if report_type is ReportType.MONTHLY:

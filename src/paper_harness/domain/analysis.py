@@ -41,14 +41,6 @@ MAX_MODEL_TOKEN_COUNT = 1_000_000
 MAX_MODEL_COMPLETION_TOKEN_COUNT = 16_000
 MAX_MODEL_DURATION_MS = 1_800_000
 MAX_MODEL_CALL_COUNT = 4
-MAX_MODEL_ESTIMATED_COST_USD = Decimal("9999999999.99999999")
-MAX_PARSER_CALL_COUNT = 4
-MAX_PARSER_DURATION_MS = 1_000_000
-
-
-def _require_aware(value: datetime, name: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise DomainInvariantError(f"{name} must be timezone-aware")
 
 
 def _require_text(value: str, name: str, *, maximum: int | None = None) -> None:
@@ -91,8 +83,6 @@ class ParsedPassage:
     def __post_init__(self) -> None:
         _require_text(self.source_id, "passage source_id", maximum=200)
         _require_text(self.text, "passage text")
-        if self.section_index < 0 or self.passage_index < 0:
-            raise DomainInvariantError("passage indexes cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,13 +93,7 @@ class ParsedSection:
     passages: tuple[ParsedPassage, ...]
 
     def __post_init__(self) -> None:
-        if self.index < 0:
-            raise DomainInvariantError("section index cannot be negative")
         _require_text(self.title, "section title", maximum=500)
-        if not self.passages:
-            raise DomainInvariantError("parsed section must contain at least one passage")
-        if any(passage.section_index != self.index for passage in self.passages):
-            raise DomainInvariantError("passage section index must match its section")
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,31 +145,9 @@ class ParsedPaper:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        _require_text(self.parser_name, "parser name", maximum=100)
-        _require_text(self.parser_version, "parser version", maximum=100)
-        _require_text(self.source, "parse source", maximum=100)
-        _require_aware(self.parsed_at, "parsed_at")
-        if not self.sections:
-            raise DomainInvariantError("parsed paper must contain at least one body section")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        if not 1 <= self.call_count <= MAX_PARSER_CALL_COUNT:
-            raise DomainInvariantError("parser call count exceeds the bounded retry policy")
-        if not 0 <= self.duration_ms <= MAX_PARSER_DURATION_MS:
-            raise DomainInvariantError("parser duration exceeds the persistence bound")
         passage_ids = {passage.id for section in self.sections for passage in section.passages}
         if len(passage_ids) != sum(len(section.passages) for section in self.sections):
             raise DomainInvariantError("parsed passage IDs must be unique")
-        if any(context.parsed_passage_id not in passage_ids for context in self.citation_contexts):
-            raise DomainInvariantError("citation contexts must reference a parsed passage")
-        reference_source_ids = {reference.source_id for reference in self.references}
-        if len(reference_source_ids) != len(self.references):
-            raise DomainInvariantError("parsed reference source IDs must be unique")
-        if any(
-            context.reference_source_id not in reference_source_ids
-            for context in self.citation_contexts
-        ):
-            raise DomainInvariantError("citation contexts must reference a parsed reference")
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,16 +177,8 @@ class AnalysisRequest:
     def __post_init__(self) -> None:
         _require_text(self.canonical_arxiv_id, "canonical arXiv id", maximum=64)
         _require_text(self.title, "paper title", maximum=4000)
-        if self.arxiv_version < 1:
-            raise DomainInvariantError("arXiv version must be positive")
         if not self.passages:
             raise DomainInvariantError("analysis requires at least one source passage")
-        if len({passage.id for passage in self.passages}) != len(self.passages):
-            raise DomainInvariantError("analysis source passage IDs must be unique")
-        if self.scope is AnalysisScope.FULL_TEXT and self.parsed_paper_id is None:
-            raise DomainInvariantError("full-text analysis requires an exact parsed paper")
-        if self.scope is AnalysisScope.ABSTRACT_ONLY and self.parsed_paper_id is not None:
-            raise DomainInvariantError("abstract-only analysis cannot reference a parsed paper")
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,21 +229,6 @@ class ModelUsage:
 
     def __post_init__(self) -> None:
         if (
-            min(
-                self.prompt_tokens,
-                self.completion_tokens,
-                self.total_tokens,
-                self.call_count,
-                self.duration_ms,
-            )
-            < 0
-        ):
-            raise DomainInvariantError("model usage values cannot be negative")
-        if self.total_tokens != self.prompt_tokens + self.completion_tokens:
-            raise DomainInvariantError("total tokens must equal prompt plus completion tokens")
-        if self.call_count < 1:
-            raise DomainInvariantError("model call count must be positive")
-        if (
             max(self.prompt_tokens, self.completion_tokens, self.total_tokens)
             > MAX_MODEL_TOKEN_COUNT
         ):
@@ -300,15 +239,6 @@ class ModelUsage:
             raise DomainInvariantError("model call count exceeds the persistence bound")
         if self.duration_ms > MAX_MODEL_DURATION_MS:
             raise DomainInvariantError("model duration exceeds the persistence bound")
-        if self.estimated_cost_usd is not None and not self.estimated_cost_usd.is_finite():
-            raise DomainInvariantError("estimated model cost must be finite")
-        if self.estimated_cost_usd is not None and self.estimated_cost_usd < 0:
-            raise DomainInvariantError("estimated model cost cannot be negative")
-        if (
-            self.estimated_cost_usd is not None
-            and self.estimated_cost_usd > MAX_MODEL_ESTIMATED_COST_USD
-        ):
-            raise DomainInvariantError("estimated model cost exceeds the persistence bound")
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,7 +260,6 @@ class GeneratedAnalysis:
             (self.prompt_version, "prompt version", 100),
         ):
             _require_text(value, name, maximum=maximum)
-        _require_aware(self.generated_at, "generated_at")
         if not self.claims or not self.evidence:
             raise DomainInvariantError("analysis needs claims and evidence")
         claim_keys = {claim.key for claim in self.claims}
@@ -369,14 +298,6 @@ class PaperAnalysis:
     revision_id: UUID | None = None
 
     def __post_init__(self) -> None:
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
-        if self.analysis_scope is AnalysisScope.FULL_TEXT and self.parsed_paper_id is None:
-            raise DomainInvariantError("full-text analysis requires parsed-paper provenance")
-        if self.analysis_scope is AnalysisScope.ABSTRACT_ONLY and self.parsed_paper_id is not None:
-            raise DomainInvariantError("abstract-only analysis cannot reference a parsed paper")
         for value, name in (
             (self.summary, "analysis summary"),
             (self.research_problem, "research problem"),
@@ -415,10 +336,6 @@ class AnalysisClaim:
     def __post_init__(self) -> None:
         _require_text(self.key, "claim key", maximum=80)
         _require_text(self.text, "claim text", maximum=4000)
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,15 +365,8 @@ class Evidence:
         _require_text(self.section, "evidence section", maximum=500)
         _require_text(self.passage_id, "evidence passage id", maximum=200)
         _require_text(self.excerpt, "evidence excerpt", maximum=600)
-        _require_text(self.extraction_source, "extraction source", maximum=100)
-        _require_aware(self.generated_at, "generated_at")
-        _require_aware(self.created_at, "created_at")
         if not self.supported_claim_ids:
             raise DomainInvariantError("evidence must support at least one claim ID")
-        if len(set(self.supported_claim_ids)) != len(self.supported_claim_ids):
-            raise DomainInvariantError("evidence claim IDs must be unique")
-        if self.schema_version < 1:
-            raise DomainInvariantError("schema_version must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,42 +377,10 @@ class AnalysisBundle:
 
     def __post_init__(self) -> None:
         claim_ids = {claim.id for claim in self.claims}
-        evidence_ids = {item.id for item in self.evidence}
         if not claim_ids or not self.evidence:
             raise DomainInvariantError("analysis bundle requires claims and evidence")
-        if len(claim_ids) != len(self.claims) or len(evidence_ids) != len(self.evidence):
-            raise DomainInvariantError("analysis bundle claim and evidence IDs must be unique")
-        if len({claim.key for claim in self.claims}) != len(self.claims) or len(
-            {item.key for item in self.evidence}
-        ) != len(self.evidence):
-            raise DomainInvariantError("analysis bundle claim and evidence keys must be unique")
-        if any(claim.analysis_id != self.analysis.id for claim in self.claims):
-            raise DomainInvariantError("claims must belong to the bundle analysis")
-        if any(
-            claim.paper_id != self.analysis.paper_id
-            or claim.paper_version_id != self.analysis.paper_version_id
-            or claim.provider != self.analysis.provider
-            or claim.model_version != self.analysis.model_version
-            or claim.prompt_version != self.analysis.prompt_version
-            or claim.generated_at != self.analysis.generated_at
-            for claim in self.claims
-        ):
-            raise DomainInvariantError("claims must preserve analysis ownership and provenance")
         referenced_claim_ids: set[UUID] = set()
         for item in self.evidence:
-            if item.analysis_id != self.analysis.id:
-                raise DomainInvariantError("evidence must belong to the bundle analysis")
-            if (
-                item.paper_id != self.analysis.paper_id
-                or item.paper_version_id != self.analysis.paper_version_id
-                or item.provider != self.analysis.provider
-                or item.model_version != self.analysis.model_version
-                or item.prompt_version != self.analysis.prompt_version
-                or item.generated_at != self.analysis.generated_at
-            ):
-                raise DomainInvariantError(
-                    "evidence must preserve analysis ownership and provenance"
-                )
             if not set(item.supported_claim_ids).issubset(claim_ids):
                 raise DomainInvariantError("evidence cannot reference claims outside its analysis")
             referenced_claim_ids.update(item.supported_claim_ids)

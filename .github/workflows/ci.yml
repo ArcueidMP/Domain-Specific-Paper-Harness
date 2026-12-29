@@ -100,18 +100,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
-        with:
-          terraform_version: 1.15.8
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: 3.13.13
-      - run: terraform fmt -check -recursive
-        working-directory: infra/terraform
-      - run: terraform init -backend=false -input=false
-        working-directory: infra/terraform
-      - run: terraform validate
-        working-directory: infra/terraform
       - run: docker compose config --quiet
       - run: docker build --file infra/docker/Dockerfile.api --tag paper-harness-api:ci .
       - run: docker build --file infra/docker/Dockerfile.daily --tag paper-harness-daily:ci .

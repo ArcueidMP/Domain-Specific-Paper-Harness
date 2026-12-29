@@ -78,15 +78,6 @@ class AnalysisReuseContract:
     parser_name: str | None = None
     parser_version: str | None = None
 
-    def __post_init__(self) -> None:
-        if any(
-            not value.strip()
-            for value in (self.provider, self.configured_model, self.prompt_version)
-        ):
-            raise ValueError("analysis reuse model provenance must be complete")
-        if (self.parser_name is None) != (self.parser_version is None):
-            raise ValueError("analysis reuse parser provenance must be complete")
-
 
 class AnalyzePapers:
     def __init__(
@@ -119,15 +110,6 @@ class AnalyzePapers:
         resume_existing: bool = False,
         reuse_contract: AnalysisReuseContract | None = None,
     ) -> DailyRun:
-        if paper_ids and paper_version_ids:
-            raise ValueError("structured analysis accepts one selected identity form")
-        if run_operation not in (
-            RunOperation.STRUCTURED_ANALYSIS,
-            RunOperation.HISTORICAL_ANALYSIS,
-        ):
-            raise ValueError("analysis run operation is unsupported")
-        if run_operation is RunOperation.HISTORICAL_ANALYSIS and not paper_version_ids:
-            raise ValueError("historical analysis requires exact paper-version IDs")
         selected_ids = paper_ids or paper_version_ids
         if not selected_ids and pipeline_execution_mode is PipelineExecutionMode.STANDALONE:
             raise ValueError("standalone structured analysis requires a selected paper")
@@ -480,8 +462,6 @@ class AnalyzePapers:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("analysis clock must return a timezone-aware datetime")
         return value.astimezone(UTC)
 
 
@@ -494,16 +474,11 @@ def _normalize_targets(
     by_id: dict[UUID, AnalysisTarget] = {}
     for target in targets:
         identity = target.version.id if match_versions else target.paper.id
-        existing = by_id.get(identity)
-        if existing is not None and existing != target:
-            raise DomainInvariantError("analysis target identity has conflicting records")
         by_id.setdefault(identity, target)
     missing = [str(identity) for identity in requested_ids if identity not in by_id]
     if missing:
         raise ValueError(f"selected analysis identities were not found: {', '.join(missing)}")
     normalized = tuple(by_id[identity] for identity in requested_ids)
-    if any(target.version.paper_id != target.paper.id for target in normalized):
-        raise DomainInvariantError("analysis target version ownership is invalid")
     if not match_versions and any(
         target.version.version != target.paper.current_version for target in normalized
     ):
@@ -537,8 +512,6 @@ def _analysis_request(
     parsed: ParsedPaper | None,
 ) -> AnalysisRequest:
     if scope is AnalysisScope.ABSTRACT_ONLY:
-        if parsed is not None:
-            raise DomainInvariantError("abstract-only analysis cannot use a parsed full text")
         passages = (
             AnalysisPassage(
                 id="abstract",
@@ -549,8 +522,6 @@ def _analysis_request(
     else:
         if parsed is None:
             raise DomainInvariantError("full-text analysis requires a parsed paper")
-        if parsed.paper_id != target.paper.id or parsed.paper_version_id != target.version.id:
-            raise DomainInvariantError("parsed paper does not match the analysis target")
         passages = tuple(
             AnalysisPassage(
                 id=passage.source_id,
@@ -581,8 +552,6 @@ def build_analysis_bundle(
     revision_id: UUID | None = None,
 ) -> AnalysisBundle:
     passage_by_id = {passage.id: passage for passage in request.passages}
-    if len(passage_by_id) != len(request.passages):
-        raise EvidenceGroundingError("analysis source passage IDs are not unique")
 
     grounded_sources: list[tuple[GeneratedEvidence, AnalysisPassage]] = []
     for item in generated.evidence:

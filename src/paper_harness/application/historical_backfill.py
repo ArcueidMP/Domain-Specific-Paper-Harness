@@ -15,7 +15,6 @@ from paper_harness.domain.errors import DomainInvariantError
 from paper_harness.domain.historical import (
     MAX_HISTORICAL_QUERIES,
     MAX_HISTORICAL_RESULTS_PER_QUERY,
-    MAX_HISTORICAL_TIMEOUT_SECONDS,
     BackfillStatus,
     ExternalPaperStub,
     HistoricalBackfillRun,
@@ -86,10 +85,6 @@ class HistoricalBackfill:
     ) -> HistoricalBackfillRun:
         window_from, window_to = six_month_window(through)
         queries = _historical_queries(topic, max_queries=max_queries)
-        if not 1 <= per_query_limit <= MAX_HISTORICAL_RESULTS_PER_QUERY:
-            raise DomainInvariantError("historical per-query result limit is not bounded")
-        if not 1 <= overall_timeout_seconds <= MAX_HISTORICAL_TIMEOUT_SECONDS:
-            raise DomainInvariantError("historical backfill timeout is not bounded")
         existing = self._repository.get_historical_backfill(topic.id, window_from, window_to)
         if existing is None:
             started_at = self._aware_now()
@@ -341,14 +336,10 @@ class HistoricalBackfill:
 
     def _aware_now(self) -> datetime:
         value = self._clock()
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise DomainInvariantError("historical backfill clock must be timezone-aware")
         return value.astimezone(UTC)
 
 
 def _historical_queries(topic: TopicConfig, *, max_queries: int) -> tuple[str, ...]:
-    if not 1 <= max_queries <= MAX_HISTORICAL_QUERIES:
-        raise DomainInvariantError("historical query count is not bounded")
     queries = tuple(dict.fromkeys(term.strip() for term in topic.include_terms if term.strip()))
     if len(queries) > max_queries:
         raise DomainInvariantError(

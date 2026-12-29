@@ -74,7 +74,6 @@ $Uv = Resolve-RequiredCommand -Name "uv" -FallbackPaths @("D:\Tools\uv\uv.exe")
 $Corepack = Resolve-RequiredCommand -Name "corepack"
 $Docker = Resolve-RequiredCommand -Name "docker"
 $Git = Resolve-RequiredCommand -Name "git"
-$Terraform = Resolve-RequiredCommand -Name "terraform" -FallbackPaths @("D:\Tools\terraform\terraform.exe")
 
 $env:UV_PYTHON = "3.13.13"
 $env:POSTGRES_DB = "paper_harness_verify"
@@ -187,39 +186,6 @@ Invoke-Checked "Frontend browser smoke tests" {
 
 Invoke-Checked "Docker Compose configuration" {
     & $Docker compose config --quiet
-}
-
-$PreviousTerraformDataDirectory = [Environment]::GetEnvironmentVariable(
-    "TF_DATA_DIR",
-    [EnvironmentVariableTarget]::Process
-)
-$TerraformValidationDataDirectory = Join-Path ([System.IO.Path]::GetTempPath()) `
-    ("paper-harness-terraform-" + [Guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Path $TerraformValidationDataDirectory | Out-Null
-$env:TF_DATA_DIR = $TerraformValidationDataDirectory
-Push-Location (Join-Path $RepositoryRoot "infra\terraform")
-try {
-    Invoke-Checked "Terraform format" {
-        & $Terraform fmt -check -recursive
-    }
-    Invoke-Checked "Terraform initialization" {
-        & $Terraform init -backend=false -input=false
-    }
-    Invoke-Checked "Terraform validation" {
-        & $Terraform validate
-    }
-}
-finally {
-    Pop-Location
-    if ($null -eq $PreviousTerraformDataDirectory) {
-        Remove-Item Env:TF_DATA_DIR -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:TF_DATA_DIR = $PreviousTerraformDataDirectory
-    }
-    if (Test-Path -LiteralPath $TerraformValidationDataDirectory) {
-        Remove-Item -LiteralPath $TerraformValidationDataDirectory -Recurse -Force
-    }
 }
 
 $VerifyComposeProject = "paper-harness-verify"

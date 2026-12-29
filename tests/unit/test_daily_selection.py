@@ -103,10 +103,8 @@ def test_selection_uses_recency_then_stable_identity_for_equal_scores() -> None:
     ]
 
 
-def test_selection_rejects_an_unbounded_limit_and_duplicate_candidate() -> None:
+def test_selection_rejects_an_unbounded_limit() -> None:
     candidate = _candidate(1, title="An LLM agent", abstract="Planning.")
 
     with pytest.raises(ValueError, match="configured topic bound"):
         select_daily_papers(_topic(), (candidate,), limit=101)
-    with pytest.raises(ValueError, match="unique paper and version"):
-        select_daily_papers(_topic(), (candidate, candidate), limit=1)

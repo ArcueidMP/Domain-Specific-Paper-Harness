@@ -1,4 +1,4 @@
-"""Bounded authenticated httpx client for the private GROBID service."""
+"""Bounded httpx client for the private GROBID service."""
 
 from __future__ import annotations
 
@@ -23,8 +23,6 @@ from paper_harness.ports.pdf_parser import (
 
 from .tei import DEFAULT_MAX_TEI_BYTES, map_grobid_tei
 
-BearerTokenProvider = Callable[[], str]
-
 _PROCESS_FULLTEXT_PATH = "/api/processFulltextDocument"
 _RETRYABLE_HTTP_STATUSES = frozenset({429, 500, 502, 503})
 _AUTHENTICATION_HTTP_STATUSES = frozenset({401, 403})
@@ -40,7 +38,6 @@ class GrobidClient:
         self,
         base_url: str,
         *,
-        bearer_token_provider: BearerTokenProvider | None = None,
         client: httpx.Client | None = None,
         max_retries: int = 2,
         request_timeout_seconds: float = 60.0,
@@ -69,7 +66,6 @@ class GrobidClient:
         if not 1 <= max_tei_bytes <= DEFAULT_MAX_TEI_BYTES:
             raise ValueError("GROBID TEI limit must be between 1 and 30 MiB")
 
-        self._bearer_token_provider = bearer_token_provider
         self._client = client
         self._retry_policy = HttpRetryPolicy(
             max_retries=max_retries,
@@ -92,7 +88,7 @@ class GrobidClient:
             response, call_count = self._post_with_retries(self._client, request)
         else:
             # GROBID is a private service boundary. Environment proxy settings
-            # must not redirect PDFs or identity tokens through another host.
+            # must not redirect PDFs through another host.
             with httpx.Client(follow_redirects=False, trust_env=False) as client:
                 response, call_count = self._post_with_retries(client, request)
         try:
@@ -192,21 +188,7 @@ class GrobidClient:
     def _request_headers(self) -> dict[str, str]:
         # Request identity encoding so the response-size bound applies to the
         # exact TEI bytes and cannot be undermined by transport decompression.
-        headers = {"Accept": "application/xml", "Accept-Encoding": "identity"}
-        if self._bearer_token_provider is None:
-            return headers
-        try:
-            token = self._bearer_token_provider()
-        except PdfParserPortError:
-            raise
-        except Exception:
-            raise PdfParserAuthenticationError("GROBID bearer token acquisition failed") from None
-        if not token or any(not 33 <= ord(character) <= 126 for character in token):
-            raise PdfParserAuthenticationError(
-                "GROBID bearer token provider returned an invalid token"
-            )
-        headers["Authorization"] = f"Bearer {token}"
-        return headers
+        return {"Accept": "application/xml", "Accept-Encoding": "identity"}
 
     def _validated_tei_content(self, response: httpx.Response) -> bytes:
         status_code = response.status_code

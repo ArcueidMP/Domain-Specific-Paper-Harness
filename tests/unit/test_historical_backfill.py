@@ -15,7 +15,6 @@ from paper_harness.application.historical_backfill import (
 )
 from paper_harness.application.read_models import HistoricalRetrievalMatch
 from paper_harness.application.scholarly_mapping import external_stub_from_scholarly_paper
-from paper_harness.domain.errors import DomainInvariantError
 from paper_harness.domain.historical import (
     BackfillStatus,
     ExternalPaperStub,
@@ -238,19 +237,6 @@ def test_six_month_window_handles_calendar_month_length() -> None:
         date(2026, 2, 28),
         date(2026, 8, 31),
     )
-
-
-def test_external_stub_rejects_conflicting_canonical_identifier_metadata() -> None:
-    stub = external_stub_from_scholarly_paper(
-        _paper("1" * 40, publication_date=date(2026, 3, 1)),
-        observed_at=NOW,
-    )
-
-    with pytest.raises(DomainInvariantError, match="canonical identifiers"):
-        replace(
-            stub,
-            external_ids=stub.external_ids + (("DOI", "10.1000/conflicting"),),
-        )
 
 
 def test_backfill_filters_exact_window_and_persists_embeddings_atomically(

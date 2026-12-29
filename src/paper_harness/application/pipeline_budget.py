@@ -26,13 +26,6 @@ def pipeline_budget(
     comparisons_per_paper: int,
     backfill_timeout_seconds: float,
 ) -> PipelineBudget:
-    if timeout_seconds < 1 or timeout_seconds > 86_400:
-        raise ValueError("pipeline timeout must be between 1 and 86400 seconds")
-    if selected_papers < 1 or comparisons_per_paper < 1:
-        raise ValueError("pipeline paper and comparison bounds must be positive")
-    if min(search_timeout_seconds, backfill_timeout_seconds) < 1:
-        raise ValueError("pipeline dependency timeouts must be positive")
-
     analysis_seconds = (
         ARXIV_OPERATION_SECONDS + PDF_PARSER_OPERATION_SECONDS + LLM_OPERATION_SECONDS
     )

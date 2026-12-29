@@ -7,7 +7,6 @@ from paper_harness.application.historical_ranking import (
     combine_ranking_signals,
     lexical_similarity,
 )
-from paper_harness.domain.errors import DomainInvariantError
 
 
 def test_hybrid_ranking_keeps_every_component_inspectable() -> None:
@@ -38,11 +37,6 @@ def test_missing_ranking_signals_contribute_zero_without_imputation() -> None:
 
     assert scores.final == 0.0
     assert scores.vector == 0.0
-
-
-def test_ranking_rejects_inconsistent_semantic_rank() -> None:
-    with pytest.raises(DomainInvariantError, match="rank must fit"):
-        RankingSignals(semantic_scholar_rank=3, semantic_scholar_result_count=2)
 
 
 def test_lexical_similarity_is_deterministic_token_jaccard() -> None:

@@ -54,7 +54,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -328,7 +327,6 @@
             "type": "integer"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -491,7 +489,6 @@
             "type": "array"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -718,7 +715,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -858,7 +854,6 @@
             "title": "Publication Date"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -1077,7 +1072,6 @@
             "$ref": "#/components/schemas/GraphRelationType"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -1232,7 +1226,6 @@
             "$ref": "#/components/schemas/RelationProvenance"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -1413,7 +1406,6 @@
             "$ref": "#/components/schemas/RelationProvenance"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -1719,7 +1711,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -1980,7 +1971,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2087,7 +2077,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2257,7 +2246,6 @@
             "$ref": "#/components/schemas/PaperRelationType"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2399,7 +2387,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2475,7 +2462,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -2917,7 +2903,6 @@
             "type": "boolean"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -3059,7 +3044,6 @@
             "type": "boolean"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -3407,7 +3391,6 @@
             "title": "Run Id"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -3544,7 +3527,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -3798,7 +3780,6 @@
             ]
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -4021,7 +4002,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -4357,7 +4337,6 @@
             "title": "Publication Outcome"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -4523,7 +4502,6 @@
             "title": "Retryable"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -4764,7 +4742,6 @@
             "type": "integer"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -5068,7 +5045,6 @@
             "type": "integer"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -5231,7 +5207,6 @@
             "type": "string"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -5570,7 +5545,6 @@
             "type": "array"
           },
           "schema_version": {
-            "minimum": 1.0,
             "title": "Schema Version",
             "type": "integer"
           },

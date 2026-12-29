@@ -39,26 +39,6 @@ class PipelineAccountingSnapshot:
     model_duration_ms: int
     estimated_cost_usd: Decimal | None
 
-    def __post_init__(self) -> None:
-        if (
-            min(
-                self.arxiv_operation_count,
-                self.semantic_scholar_operation_count,
-                self.grobid_api_call_count,
-                self.model_api_call_count,
-                self.prompt_tokens,
-                self.completion_tokens,
-                self.total_tokens,
-                self.model_duration_ms,
-            )
-            < 0
-        ):
-            raise ValueError("pipeline accounting values cannot be negative")
-        if self.total_tokens != self.prompt_tokens + self.completion_tokens:
-            raise ValueError("pipeline token accounting is inconsistent")
-        if self.estimated_cost_usd is not None and self.estimated_cost_usd < 0:
-            raise ValueError("pipeline estimated cost cannot be negative")
-
     @property
     def external_call_count_lower_bound(self) -> int:
         """Count known calls; provider-internal retries may make the real count higher."""
@@ -93,8 +73,6 @@ class PipelineAccounting:
         self._grobid_api_call_count += 1
 
     def complete_grobid_operation(self, call_count: int) -> None:
-        if call_count < 1:
-            raise ValueError("successful GROBID output requires a positive call count")
         self._grobid_api_call_count += call_count - 1
 
     def begin_model_operation(self) -> None:
